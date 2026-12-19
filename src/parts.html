@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{TITLE}}</title>
-<!-- 部品：OGPタグ（作り直さない） -->
+<!-- 部品：OGPタグ（作り直さない。URL は Markdown のリンク形式にせず、URL だけをそのまま書く） -->
 <meta name="description" content="{{DESC}}">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{{TITLE}}">
@@ -15,11 +15,17 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <style>
+/* 部品：色（見た目の雰囲気に合わせて設定済み。ゲーム部分でもこの色を使う） */
+:root {
+  --mg-bg: {{BG}}; --mg-text: {{TEXT}}; --mg-sub: {{SUB}};
+  --mg-accent: {{ACCENT}}; --mg-accent-text: {{ACCENT_TEXT}};
+  --mg-x-bg: {{XBG}}; --mg-x-text: {{XTEXT}};
+}
 /* 部品：画面サイズ調整（スマホ・PC両対応。作り直さない） */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: #FFF8EC; color: #3E2A1E;
+  background: var(--mg-bg); color: var(--mg-text);
   font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
   -webkit-text-size-adjust: 100%; overscroll-behavior: none;
 }
@@ -35,14 +41,14 @@ body {
 .mg-howto { font-size: 16px; line-height: 1.7; margin: 0; white-space: pre-wrap; }
 .mg-btn {
   font: inherit; font-size: 18px; font-weight: bold; border: 0; border-radius: 999px;
-  padding: 14px 28px; min-width: 220px; cursor: pointer; background: #E0603A; color: #FFF;
+  padding: 14px 28px; min-width: 220px; cursor: pointer; background: var(--mg-accent); color: var(--mg-accent-text);
 }
 .mg-btn:active { transform: scale(0.97); }
-.mg-btn-x { background: #111; }
-.mg-btn-sub { background: transparent; color: #3E2A1E; border: 2px solid #3E2A1E; }
-.mg-score-label { margin: 0; font-size: 15px; opacity: 0.7; }
+.mg-btn-x { background: var(--mg-x-bg); color: var(--mg-x-text); }
+.mg-btn-sub { background: transparent; color: var(--mg-text); border: 2px solid var(--mg-text); }
+.mg-score-label { margin: 0; font-size: 15px; color: var(--mg-sub); }
 .mg-score { margin: 0; font-size: clamp(48px, 16vw, 72px); font-weight: bold; line-height: 1.1; }
-.mg-label { margin: 0; font-size: 24px; font-weight: bold; color: #E0603A; }
+.mg-label { margin: 0; font-size: 24px; font-weight: bold; color: var(--mg-accent); }
 .mg-diagnosis { margin: 0 0 8px; font-size: 16px; line-height: 1.7; max-width: 26em; }
 /* ゲーム部分のスタイルは、この下に書く */
 </style>

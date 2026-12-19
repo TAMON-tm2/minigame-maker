@@ -34,8 +34,18 @@ textarea { min-height: 96px; resize: vertical; }
 textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; min-height: 220px; white-space: pre; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 @media (max-width: 600px) { .row { grid-template-columns: 1fr; } }
-.radios { display: flex; gap: 16px; flex-wrap: wrap; }
-.radios label { display: inline-flex; align-items: center; gap: 6px; font-weight: normal; margin: 0; }
+.hint { margin: 6px 0 0; font-size: 13px; color: #7A6450; }
+.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.choices.moods { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+@media (max-width: 700px) { .choices, .choices.moods { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 420px) { .choices, .choices.moods { grid-template-columns: 1fr; } }
+.choices label { display: flex; align-items: flex-start; gap: 8px; font-weight: normal; margin: 0; padding: 9px 10px; border: 1px solid #CDB894; border-radius: 9px; background: #FFFDF8; cursor: pointer; }
+.choices label:has(input:checked) { border: 2px solid #E0603A; padding: 8px 9px; background: #FFF3EA; }
+.choices input { margin-top: 4px; }
+.choices span { display: flex; flex-direction: column; }
+.choices small { font-size: 12px; color: #7A6450; line-height: 1.5; }
+.choices .swatch { display: flex; flex-direction: row; gap: 3px; margin: 3px 0 2px; }
+.swatch i { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.2); display: inline-block; }
 button { font: inherit; font-weight: bold; border: 0; border-radius: 999px; padding: 10px 22px; cursor: pointer; background: #E0603A; color: #FFF; }
 button.sub { background: transparent; color: #3E2A1E; border: 2px solid #3E2A1E; padding: 8px 18px; }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -78,7 +88,8 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <div class="row">
       <div>
         <label for="f-kinds">診断・評価の種類数</label>
-        <input type="number" id="f-kinds" min="2" max="12" value="5">
+        <input type="number" id="f-kinds" min="2" max="12" value="8" aria-describedby="h-kinds">
+        <p class="hint" id="h-kinds">結果画面に出る診断の種類の数です。例えば8と入れると、スコア帯ごとに8種類の診断文が作られます。多すぎると生成が長くなり、少なすぎると結果が単調になります。8前後が目安です</p>
       </div>
       <div>
         <label for="f-tag">ハッシュタグ</label>
@@ -88,13 +99,13 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <label for="f-url">公開先URL <small>（例：https://ユーザー名.github.io/リポジトリ名/）</small></label>
     <input type="url" id="f-url" placeholder="https://tamon-tm2.github.io/waribashi/">
     <label>操作</label>
-    <div class="radios" id="f-op">
-      <label><input type="radio" name="op" value="タップ" checked> タップ</label>
-      <label><input type="radio" name="op" value="クリック"> クリック</label>
-      <label><input type="radio" name="op" value="ドラッグ"> ドラッグ</label>
+    <div class="choices" id="f-op">
+      <label><input type="radio" name="op" value="クリック" checked><span><b>クリック</b><small>押す操作だけ。スマホのタップも含む</small></span></label>
+      <label><input type="radio" name="op" value="ドラッグ"><span><b>ドラッグ</b><small>指やマウスでなぞる操作</small></span></label>
+      <label><input type="radio" name="op" value="適宜判断"><span><b>適宜判断</b><small>ゲームの内容に合わせて生成AIが選ぶ</small></span></label>
     </div>
-    <label for="f-mood">見た目の雰囲気</label>
-    <input type="text" id="f-mood" placeholder="例：和風、木の色、やさしい">
+    <label>見た目の雰囲気</label>
+    <div class="choices moods" id="f-mood"></div>
     <div class="btns"><button type="button" id="b-prompt">プロンプトを作る</button></div>
     <p class="msg" id="m-input" aria-live="polite"></p>
   </section>
@@ -122,7 +133,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
       <textarea class="code" id="o-rewrite" readonly></textarea>
       <div class="btns"><button type="button" id="b-copy-rewrite">コピー</button><span class="msg" id="m-copy-rewrite"></span></div>
     </div>
-    <p class="note human" id="box-human" hidden>書き直しを2回しても通りませんでした。人間の確認に回してください（落ちた項目を見て手で直すか、内容を変えて「プロンプトを作る」からやり直します）。</p>
+    <p class="note human" id="box-human" hidden>書き直しを2回しても通りませんでした。人間の確認に回してください（落ちた項目を見て手で直すか、内容を変えて「プロンプトを作る」からやり直します）。上の書き直し用プロンプトは、手で直すときの手がかりにも使えます。</p>
   </section>
 
   <section class="card" id="sec-play" hidden>
@@ -148,7 +159,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
 <script>
 "use strict";
 // ===== 部品（生成AIに渡す完成済みコード） =====
-const PARTS = "\u003c!DOCTYPE html>\n\u003chtml lang=\"ja\">\n\u003chead>\n\u003cmeta charset=\"utf-8\">\n\u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n\u003ctitle>{{TITLE}}\u003c/title>\n\u003c!-- 部品：OGPタグ（作り直さない） -->\n\u003cmeta name=\"description\" content=\"{{DESC}}\">\n\u003cmeta property=\"og:type\" content=\"website\">\n\u003cmeta property=\"og:title\" content=\"{{TITLE}}\">\n\u003cmeta property=\"og:description\" content=\"{{DESC}}\">\n\u003cmeta property=\"og:url\" content=\"{{URL}}\">\n\u003cmeta property=\"og:image\" content=\"{{URL}}og.png\">\n\u003cmeta property=\"og:image:width\" content=\"1200\">\n\u003cmeta property=\"og:image:height\" content=\"630\">\n\u003cmeta name=\"twitter:card\" content=\"summary_large_image\">\n\u003cstyle>\n/* 部品：画面サイズ調整（スマホ・PC両対応。作り直さない） */\n*, *::before, *::after { box-sizing: border-box; }\nhtml, body { margin: 0; height: 100%; }\nbody {\n  background: #FFF8EC; color: #3E2A1E;\n  font-family: \"Hiragino Sans\", \"Hiragino Kaku Gothic ProN\", \"Yu Gothic UI\", \"Meiryo\", system-ui, sans-serif;\n  -webkit-text-size-adjust: 100%; overscroll-behavior: none;\n}\n#mg-app {\n  max-width: 480px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;\n  display: flex; flex-direction: column;\n  padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));\n}\n.mg-screen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }\n.mg-screen[hidden] { display: none; }\n#mg-game { justify-content: flex-start; position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }\n.mg-title { font-size: clamp(32px, 10vw, 52px); margin: 0; line-height: 1.2; }\n.mg-howto { font-size: 16px; line-height: 1.7; margin: 0; white-space: pre-wrap; }\n.mg-btn {\n  font: inherit; font-size: 18px; font-weight: bold; border: 0; border-radius: 999px;\n  padding: 14px 28px; min-width: 220px; cursor: pointer; background: #E0603A; color: #FFF;\n}\n.mg-btn:active { transform: scale(0.97); }\n.mg-btn-x { background: #111; }\n.mg-btn-sub { background: transparent; color: #3E2A1E; border: 2px solid #3E2A1E; }\n.mg-score-label { margin: 0; font-size: 15px; opacity: 0.7; }\n.mg-score { margin: 0; font-size: clamp(48px, 16vw, 72px); font-weight: bold; line-height: 1.1; }\n.mg-label { margin: 0; font-size: 24px; font-weight: bold; color: #E0603A; }\n.mg-diagnosis { margin: 0 0 8px; font-size: 16px; line-height: 1.7; max-width: 26em; }\n/* ゲーム部分のスタイルは、この下に書く */\n\u003c/style>\n\u003c/head>\n\u003cbody>\n\u003cmain id=\"mg-app\">\n  \u003c!-- 部品：スタート画面（作り直さない） -->\n  \u003csection id=\"mg-start\" class=\"mg-screen\">\n    \u003ch1 class=\"mg-title\">{{TITLE}}\u003c/h1>\n    \u003cp class=\"mg-howto\">{{HOWTO}}\u003c/p>\n    \u003cbutton id=\"mg-start-btn\" class=\"mg-btn\" type=\"button\">スタート\u003c/button>\n  \u003c/section>\n\n  \u003c!-- ゲーム部分：この section の中に作る（スタートで表示され、mgOnStart(area) が呼ばれる） -->\n  \u003csection id=\"mg-game\" class=\"mg-screen\" hidden>\u003c/section>\n\n  \u003c!-- 部品：結果画面（作り直さない） -->\n  \u003csection id=\"mg-result\" class=\"mg-screen\" hidden>\n    \u003cp class=\"mg-score-label\">スコア\u003c/p>\n    \u003cp id=\"mg-score\" class=\"mg-score\">\u003c/p>\n    \u003cp id=\"mg-label\" class=\"mg-label\">\u003c/p>\n    \u003cp id=\"mg-diagnosis\" class=\"mg-diagnosis\">\u003c/p>\n    \u003cbutton id=\"mg-share\" class=\"mg-btn mg-btn-x\" type=\"button\">結果をXでシェア\u003c/button>\n    \u003cbutton id=\"mg-again\" class=\"mg-btn mg-btn-sub\" type=\"button\">もう一度遊ぶ\u003c/button>\n  \u003c/section>\n\u003c/main>\n\n\u003cscript>\n/* 部品：設定（作り直さない） */\nconst MG_CONFIG = {\n  title: {{TITLE_JS}},\n  url: {{URL_JS}},\n  hashtag: {{TAG_JS}},\n  unit: \"点\"\n};\n\u003c/script>\n\n\u003cscript>\n/* 診断データ：ゲーム担当が中身を書く。{ min: この点数以上, label: 診断名, text: 診断文 } を min が小さい順に並べる */\nconst MG_DIAGNOSES = [\n  { min: 0, label: \"（診断名）\", text: \"（診断文）\" }\n];\n\u003c/script>\n\n\u003cscript>\n/* 部品：本体（スタート・結果・シェア・診断・画面サイズ。作り直さない）\n   ゲーム側が使うもの：\n   - function mgOnStart(area) をゲーム側で定義する。スタートと「もう一度」のたびに呼ばれる。area は #mg-game 要素\n   - mgShowResult(score, diagnosis) をゲーム終了時に呼ぶ。score は数値、diagnosis は診断文の文字列（mgDiagnose(score).text でよい）\n   - mgDiagnose(score) でスコア帯に合う MG_DIAGNOSES の要素が返る\n   - mgFitCanvas(canvas) で canvas を #mg-game の大きさに合わせる（{ ctx, w, h } が返る） */\nfunction mgDiagnose(score) {\n  const list = (typeof MG_DIAGNOSES !== \"undefined\" && Array.isArray(MG_DIAGNOSES)) ? MG_DIAGNOSES.slice() : [];\n  list.sort(function (a, b) { return a.min - b.min; });\n  let hit = list[0] || { min: 0, label: \"\", text: \"\" };\n  for (const d of list) if (score >= d.min) hit = d;\n  return hit;\n}\n\nfunction mgShow(id) {\n  for (const s of [\"mg-start\", \"mg-game\", \"mg-result\"]) document.getElementById(s).hidden = (s !== id);\n}\n\nlet mgLast = { score: 0, label: \"\", text: \"\" };\n\nfunction mgShowResult(score, diagnosis) {\n  const n = Math.round(Number(score) || 0);\n  const band = mgDiagnose(n);\n  let found = null;\n  if (typeof MG_DIAGNOSES !== \"undefined\" && Array.isArray(MG_DIAGNOSES)) {\n    found = MG_DIAGNOSES.find(function (d) { return d.text === diagnosis || d.label === diagnosis; }) || null;\n  }\n  const label = found ? found.label : band.label;\n  const text = (typeof diagnosis === \"string\" && diagnosis) ? (found && found.label === diagnosis ? found.text : diagnosis) : band.text;\n  mgLast = { score: n, label: label, text: text };\n  document.getElementById(\"mg-score\").textContent = n + MG_CONFIG.unit;\n  document.getElementById(\"mg-label\").textContent = label;\n  document.getElementById(\"mg-diagnosis\").textContent = text;\n  mgShow(\"mg-result\");\n}\n\nfunction mgShareText() {\n  const d = mgLast.label || (mgLast.text.length > 40 ? mgLast.text.slice(0, 40) + \"…\" : mgLast.text);\n  return MG_CONFIG.title + \" \" + mgLast.score + MG_CONFIG.unit + \"「\" + d + \"」でした \" + MG_CONFIG.hashtag;\n}\n\nfunction mgShareOnX() {\n  const intent = \"https://twitter.com/intent/tweet?text=\" + encodeURIComponent(mgShareText()) +\n    \"&url=\" + encodeURIComponent(MG_CONFIG.url);\n  window.open(intent, \"_blank\", \"noopener\");\n}\n\nfunction mgFitCanvas(canvas) {\n  const area = document.getElementById(\"mg-game\");\n  const w = Math.max(200, Math.floor(area.clientWidth));\n  const h = Math.max(200, Math.floor(area.clientHeight || window.innerHeight * 0.8));\n  const r = window.devicePixelRatio || 1;\n  canvas.width = Math.round(w * r); canvas.height = Math.round(h * r);\n  canvas.style.width = w + \"px\"; canvas.style.height = h + \"px\"; canvas.style.display = \"block\";\n  const ctx = canvas.getContext(\"2d\");\n  ctx.setTransform(r, 0, 0, r, 0, 0);\n  return { ctx: ctx, w: w, h: h };\n}\n\nfunction mgBegin() {\n  const area = document.getElementById(\"mg-game\");\n  mgShow(\"mg-game\");\n  if (typeof mgOnStart === \"function\") mgOnStart(area);\n}\n\ndocument.getElementById(\"mg-start-btn\").addEventListener(\"click\", mgBegin);\ndocument.getElementById(\"mg-again\").addEventListener(\"click\", mgBegin);\ndocument.getElementById(\"mg-share\").addEventListener(\"click\", mgShareOnX);\n\u003c/script>\n\n\u003cscript>\n// ゲーム部分ここから（function mgOnStart(area) を定義し、終わったら mgShowResult(score, diagnosis) を呼ぶ）\n\n// ゲーム部分ここまで\n\u003c/script>\n\u003c/body>\n\u003c/html>\n";
+const PARTS = "\u003c!DOCTYPE html>\n\u003chtml lang=\"ja\">\n\u003chead>\n\u003cmeta charset=\"utf-8\">\n\u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n\u003ctitle>{{TITLE}}\u003c/title>\n\u003c!-- 部品：OGPタグ（作り直さない。URL は Markdown のリンク形式にせず、URL だけをそのまま書く） -->\n\u003cmeta name=\"description\" content=\"{{DESC}}\">\n\u003cmeta property=\"og:type\" content=\"website\">\n\u003cmeta property=\"og:title\" content=\"{{TITLE}}\">\n\u003cmeta property=\"og:description\" content=\"{{DESC}}\">\n\u003cmeta property=\"og:url\" content=\"{{URL}}\">\n\u003cmeta property=\"og:image\" content=\"{{URL}}og.png\">\n\u003cmeta property=\"og:image:width\" content=\"1200\">\n\u003cmeta property=\"og:image:height\" content=\"630\">\n\u003cmeta name=\"twitter:card\" content=\"summary_large_image\">\n\u003cstyle>\n/* 部品：色（見た目の雰囲気に合わせて設定済み。ゲーム部分でもこの色を使う） */\n:root {\n  --mg-bg: {{BG}}; --mg-text: {{TEXT}}; --mg-sub: {{SUB}};\n  --mg-accent: {{ACCENT}}; --mg-accent-text: {{ACCENT_TEXT}};\n  --mg-x-bg: {{XBG}}; --mg-x-text: {{XTEXT}};\n}\n/* 部品：画面サイズ調整（スマホ・PC両対応。作り直さない） */\n*, *::before, *::after { box-sizing: border-box; }\nhtml, body { margin: 0; height: 100%; }\nbody {\n  background: var(--mg-bg); color: var(--mg-text);\n  font-family: \"Hiragino Sans\", \"Hiragino Kaku Gothic ProN\", \"Yu Gothic UI\", \"Meiryo\", system-ui, sans-serif;\n  -webkit-text-size-adjust: 100%; overscroll-behavior: none;\n}\n#mg-app {\n  max-width: 480px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;\n  display: flex; flex-direction: column;\n  padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));\n}\n.mg-screen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }\n.mg-screen[hidden] { display: none; }\n#mg-game { justify-content: flex-start; position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }\n.mg-title { font-size: clamp(32px, 10vw, 52px); margin: 0; line-height: 1.2; }\n.mg-howto { font-size: 16px; line-height: 1.7; margin: 0; white-space: pre-wrap; }\n.mg-btn {\n  font: inherit; font-size: 18px; font-weight: bold; border: 0; border-radius: 999px;\n  padding: 14px 28px; min-width: 220px; cursor: pointer; background: var(--mg-accent); color: var(--mg-accent-text);\n}\n.mg-btn:active { transform: scale(0.97); }\n.mg-btn-x { background: var(--mg-x-bg); color: var(--mg-x-text); }\n.mg-btn-sub { background: transparent; color: var(--mg-text); border: 2px solid var(--mg-text); }\n.mg-score-label { margin: 0; font-size: 15px; color: var(--mg-sub); }\n.mg-score { margin: 0; font-size: clamp(48px, 16vw, 72px); font-weight: bold; line-height: 1.1; }\n.mg-label { margin: 0; font-size: 24px; font-weight: bold; color: var(--mg-accent); }\n.mg-diagnosis { margin: 0 0 8px; font-size: 16px; line-height: 1.7; max-width: 26em; }\n/* ゲーム部分のスタイルは、この下に書く */\n\u003c/style>\n\u003c/head>\n\u003cbody>\n\u003cmain id=\"mg-app\">\n  \u003c!-- 部品：スタート画面（作り直さない） -->\n  \u003csection id=\"mg-start\" class=\"mg-screen\">\n    \u003ch1 class=\"mg-title\">{{TITLE}}\u003c/h1>\n    \u003cp class=\"mg-howto\">{{HOWTO}}\u003c/p>\n    \u003cbutton id=\"mg-start-btn\" class=\"mg-btn\" type=\"button\">スタート\u003c/button>\n  \u003c/section>\n\n  \u003c!-- ゲーム部分：この section の中に作る（スタートで表示され、mgOnStart(area) が呼ばれる） -->\n  \u003csection id=\"mg-game\" class=\"mg-screen\" hidden>\u003c/section>\n\n  \u003c!-- 部品：結果画面（作り直さない） -->\n  \u003csection id=\"mg-result\" class=\"mg-screen\" hidden>\n    \u003cp class=\"mg-score-label\">スコア\u003c/p>\n    \u003cp id=\"mg-score\" class=\"mg-score\">\u003c/p>\n    \u003cp id=\"mg-label\" class=\"mg-label\">\u003c/p>\n    \u003cp id=\"mg-diagnosis\" class=\"mg-diagnosis\">\u003c/p>\n    \u003cbutton id=\"mg-share\" class=\"mg-btn mg-btn-x\" type=\"button\">結果をXでシェア\u003c/button>\n    \u003cbutton id=\"mg-again\" class=\"mg-btn mg-btn-sub\" type=\"button\">もう一度遊ぶ\u003c/button>\n  \u003c/section>\n\u003c/main>\n\n\u003cscript>\n/* 部品：設定（作り直さない） */\nconst MG_CONFIG = {\n  title: {{TITLE_JS}},\n  url: {{URL_JS}},\n  hashtag: {{TAG_JS}},\n  unit: \"点\"\n};\n\u003c/script>\n\n\u003cscript>\n/* 診断データ：ゲーム担当が中身を書く。{ min: この点数以上, label: 診断名, text: 診断文 } を min が小さい順に並べる */\nconst MG_DIAGNOSES = [\n  { min: 0, label: \"（診断名）\", text: \"（診断文）\" }\n];\n\u003c/script>\n\n\u003cscript>\n/* 部品：本体（スタート・結果・シェア・診断・画面サイズ。作り直さない）\n   ゲーム側が使うもの：\n   - function mgOnStart(area) をゲーム側で定義する。スタートと「もう一度」のたびに呼ばれる。area は #mg-game 要素\n   - mgShowResult(score, diagnosis) をゲーム終了時に呼ぶ。score は数値、diagnosis は診断文の文字列（mgDiagnose(score).text でよい）\n   - mgDiagnose(score) でスコア帯に合う MG_DIAGNOSES の要素が返る\n   - mgFitCanvas(canvas) で canvas を #mg-game の大きさに合わせる（{ ctx, w, h } が返る） */\nfunction mgDiagnose(score) {\n  const list = (typeof MG_DIAGNOSES !== \"undefined\" && Array.isArray(MG_DIAGNOSES)) ? MG_DIAGNOSES.slice() : [];\n  list.sort(function (a, b) { return a.min - b.min; });\n  let hit = list[0] || { min: 0, label: \"\", text: \"\" };\n  for (const d of list) if (score >= d.min) hit = d;\n  return hit;\n}\n\nfunction mgShow(id) {\n  for (const s of [\"mg-start\", \"mg-game\", \"mg-result\"]) document.getElementById(s).hidden = (s !== id);\n}\n\nlet mgLast = { score: 0, label: \"\", text: \"\" };\n\nfunction mgShowResult(score, diagnosis) {\n  const n = Math.round(Number(score) || 0);\n  const band = mgDiagnose(n);\n  let found = null;\n  if (typeof MG_DIAGNOSES !== \"undefined\" && Array.isArray(MG_DIAGNOSES)) {\n    found = MG_DIAGNOSES.find(function (d) { return d.text === diagnosis || d.label === diagnosis; }) || null;\n  }\n  const label = found ? found.label : band.label;\n  const text = (typeof diagnosis === \"string\" && diagnosis) ? (found && found.label === diagnosis ? found.text : diagnosis) : band.text;\n  mgLast = { score: n, label: label, text: text };\n  document.getElementById(\"mg-score\").textContent = n + MG_CONFIG.unit;\n  document.getElementById(\"mg-label\").textContent = label;\n  document.getElementById(\"mg-diagnosis\").textContent = text;\n  mgShow(\"mg-result\");\n}\n\nfunction mgShareText() {\n  const d = mgLast.label || (mgLast.text.length > 40 ? mgLast.text.slice(0, 40) + \"…\" : mgLast.text);\n  return MG_CONFIG.title + \" \" + mgLast.score + MG_CONFIG.unit + \"「\" + d + \"」でした \" + MG_CONFIG.hashtag;\n}\n\nfunction mgShareOnX() {\n  const intent = \"https://twitter.com/intent/tweet?text=\" + encodeURIComponent(mgShareText()) +\n    \"&url=\" + encodeURIComponent(MG_CONFIG.url);\n  window.open(intent, \"_blank\", \"noopener\");\n}\n\nfunction mgFitCanvas(canvas) {\n  const area = document.getElementById(\"mg-game\");\n  const w = Math.max(200, Math.floor(area.clientWidth));\n  const h = Math.max(200, Math.floor(area.clientHeight || window.innerHeight * 0.8));\n  const r = window.devicePixelRatio || 1;\n  canvas.width = Math.round(w * r); canvas.height = Math.round(h * r);\n  canvas.style.width = w + \"px\"; canvas.style.height = h + \"px\"; canvas.style.display = \"block\";\n  const ctx = canvas.getContext(\"2d\");\n  ctx.setTransform(r, 0, 0, r, 0, 0);\n  return { ctx: ctx, w: w, h: h };\n}\n\nfunction mgBegin() {\n  const area = document.getElementById(\"mg-game\");\n  mgShow(\"mg-game\");\n  if (typeof mgOnStart === \"function\") mgOnStart(area);\n}\n\ndocument.getElementById(\"mg-start-btn\").addEventListener(\"click\", mgBegin);\ndocument.getElementById(\"mg-again\").addEventListener(\"click\", mgBegin);\ndocument.getElementById(\"mg-share\").addEventListener(\"click\", mgShareOnX);\n\u003c/script>\n\n\u003cscript>\n// ゲーム部分ここから（function mgOnStart(area) を定義し、終わったら mgShowResult(score, diagnosis) を呼ぶ）\n\n// ゲーム部分ここまで\n\u003c/script>\n\u003c/body>\n\u003c/html>\n";
 
 // ===== 定義ファイルの文面 =====
 const PROMPT_TEMPLATE = `あなたはブラウザで動くミニゲームを作る担当です。
@@ -162,7 +173,7 @@ const PROMPT_TEMPLATE = `あなたはブラウザで動くミニゲームを作�
 
 ミニゲームの条件：
 - 1ファイルで完結する。外部のライブラリ、画像、フォント、APIを読み込まない
-- 操作は{{操作}}だけに絞る
+- {{操作の指示}}
 - 1回のプレイは1分以内で終わる
 - 個人情報、APIキー、外部への送信コードを入れない
 - 日本語で表示する
@@ -196,6 +207,27 @@ const README_TEMPLATE = `# {{タイトル}}
 2. Settings > Pages で公開する
 3. 公開URLが {{公開先URL}} と違う場合は、index.html の og:image とシェア文のURLを合わせる`;
 
+// 操作（3種類）：プロンプトに入れる指示と、スタート画面・README に出す説明
+const OPS = {
+  "クリック": { rule: "操作はクリック（スマホのタップ含む）だけに絞る", howto: "クリック（スマホはタップ）" },
+  "ドラッグ": { rule: "操作はドラッグだけに絞る", howto: "ドラッグ（指やマウスでなぞる）" },
+  "適宜判断": { rule: "操作はゲームの内容に合わせて1つに絞る", howto: "ゲームの内容に合わせた1つの操作（ゲーム画面の説明を見てください）" },
+};
+// 見た目の雰囲気（選択式）：プロンプトに入れる具体的な指示と、部品・og.png の色
+const MOODS = {
+  "明るくシンプル": { rule: "背景は明るい色、文字は濃い色、装飾は少なくシンプルに",
+    bg: "#FFFFFF", text: "#222222", sub: "#5A5A5A", accent: "#2F6FEB", accentText: "#FFFFFF", soft: "#E8EEF9", xbg: "#111111", xtext: "#FFFFFF" },
+  "ポップでカラフル": { rule: "背景は明るいクリーム色、ボタンや的は赤・黄・青・緑のはっきりした色を使い、丸みのある形でにぎやかに",
+    bg: "#FFF6D6", text: "#2B2B2B", sub: "#5A5040", accent: "#FF4F81", accentText: "#FFFFFF", soft: "#FFE08A", xbg: "#111111", xtext: "#FFFFFF" },
+  "和風": { rule: "背景は生成り色や木の色、差し色は朱色・藍色・墨色にして、落ち着いた和の雰囲気に",
+    bg: "#FFF8EC", text: "#3E2A1E", sub: "#6B5440", accent: "#C8442B", accentText: "#FFFFFF", soft: "#F1E4CC", xbg: "#111111", xtext: "#FFFFFF" },
+  "近未来的（ネオン）": { rule: "背景は黒に近い紺、線や文字は水色・ピンク・黄緑の光る色にし、text-shadow や box-shadow で発光させる",
+    bg: "#0B0F2A", text: "#E8F7FF", sub: "#9FB3D9", accent: "#00D5FF", accentText: "#0B0F2A", soft: "#1C2457", xbg: "#FFFFFF", xtext: "#0B0F2A" },
+  "落ち着いたダーク": { rule: "背景は暗い灰色、文字は明るい灰色、差し色は1色だけにして、目にやさしく落ち着いた雰囲気に",
+    bg: "#1F2226", text: "#E3E3E3", sub: "#A9A9A9", accent: "#E0A030", accentText: "#1F2226", soft: "#2E3238", xbg: "#FFFFFF", xtext: "#1F2226" },
+};
+const MOOD_DEFAULT = "明るくシンプル";
+
 const MAX_REWRITES = 2;
 const SIZE_LIMIT = 200 * 1024;
 const STORE_KEY = "minigame-maker:v1";
@@ -205,6 +237,11 @@ const $ = (id) => document.getElementById(id);
 function normUrl(u) {
   u = (u || "").trim();
   if (!u) return "";
+  // [表示](URL) や <URL> の形で入っていたら、URL だけを取り出す
+  const md = /\[[^\]]*\]\(\s*(https?:\/\/[^\s)]+)\s*\)/.exec(u);
+  if (md) u = md[1];
+  const bare = /https?:\/\/[^\s\[\]()<>"'`]+/.exec(u);
+  if (bare) u = bare[0];
   u = u.replace(/[?#].*$/, "").replace(/\/index\.html?$/i, "");
   return u.replace(/\/+$/, "") + "/";
 }
@@ -212,7 +249,7 @@ function normTag(t) {
   return (t || "").trim().split(/[\s　]+/).filter(Boolean).map((x) => (x[0] === "#" || x[0] === "＃") ? "#" + x.slice(1) : "#" + x).join(" ");
 }
 function readInput() {
-  const op = (document.querySelector('input[name="op"]:checked') || {}).value || "タップ";
+  const op = (document.querySelector('input[name="op"]:checked') || {}).value || "クリック";
   return {
     title: $("f-title").value.trim(),
     content: $("f-content").value.trim(),
@@ -220,7 +257,7 @@ function readInput() {
     tag: normTag($("f-tag").value),
     url: normUrl($("f-url").value),
     op: op,
-    mood: $("f-mood").value.trim(),
+    mood: (document.querySelector('input[name="mood"]:checked') || {}).value || MOOD_DEFAULT,
   };
 }
 const fill = (tpl, map) => tpl.replace(/\{\{([^{}]+)\}\}/g, (m, k) => (k in map ? String(map[k]) : m));
@@ -228,21 +265,23 @@ const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").re
 const jsStr = (s) => JSON.stringify(String(s)).replace(/</g, "\\u003c");
 
 function partsCode(inp) {
+  const m = MOODS[inp.mood];
   const desc = inp.content.length > 110 ? inp.content.slice(0, 110) + "…" : inp.content;
   return fill(PARTS, {
     TITLE: escAttr(inp.title), DESC: escAttr(desc), URL: escAttr(inp.url),
-    HOWTO: escAttr("操作：" + inp.op + "\nスタートを押すと始まります。"),
+    HOWTO: escAttr("操作：" + OPS[inp.op].howto + "\nスタートを押すと始まります。"),
+    BG: m.bg, TEXT: m.text, SUB: m.sub, ACCENT: m.accent, ACCENT_TEXT: m.accentText, XBG: m.xbg, XTEXT: m.xtext,
     TITLE_JS: jsStr(inp.title), URL_JS: jsStr(inp.url), TAG_JS: jsStr(inp.tag),
   });
 }
 function makePrompt(inp) {
   return fill(PROMPT_TEMPLATE, {
-    "操作": inp.op, "雰囲気": inp.mood || "おまかせ", "タイトル": inp.title, "内容": inp.content || "おまかせ",
+    "操作の指示": OPS[inp.op].rule, "雰囲気": inp.mood + "（" + MOODS[inp.mood].rule + "）", "タイトル": inp.title, "内容": inp.content || "おまかせ",
     "種類数": inp.kinds, "タグ": inp.tag || "なし", "公開先URL": inp.url, "部品コード": partsCode(inp),
   });
 }
 function makeReadme(inp) {
-  return fill(README_TEMPLATE, { "タイトル": inp.title, "内容": inp.content, "操作": inp.op, "公開先URL": inp.url || "（未入力）" });
+  return fill(README_TEMPLATE, { "タイトル": inp.title, "内容": inp.content, "操作": OPS[inp.op].howto, "公開先URL": inp.url || "（未入力）" });
 }
 
 // ===== 保存 =====
@@ -251,7 +290,7 @@ function save() {
   const op = (document.querySelector('input[name="op"]:checked') || {}).value;
   const data = {
     title: $("f-title").value, content: $("f-content").value, kinds: $("f-kinds").value, tag: $("f-tag").value,
-    url: $("f-url").value, op: op, mood: $("f-mood").value, html: $("f-html").value, state: state,
+    url: $("f-url").value, op: op, mood: (document.querySelector('input[name="mood"]:checked') || {}).value, html: $("f-html").value, state: state,
   };
   try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) {}
 }
@@ -259,10 +298,12 @@ function load() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) {}
   if (!d) return;
-  $("f-title").value = d.title || ""; $("f-content").value = d.content || ""; $("f-kinds").value = d.kinds || 5;
-  $("f-tag").value = d.tag || ""; $("f-url").value = d.url || ""; $("f-mood").value = d.mood || "";
+  $("f-title").value = d.title || ""; $("f-content").value = d.content || ""; $("f-kinds").value = d.kinds || 8;
+  $("f-tag").value = d.tag || ""; $("f-url").value = d.url || "";
+  const mo = document.querySelector('input[name="mood"][value="' + (MOODS[d.mood] ? d.mood : MOOD_DEFAULT) + '"]'); if (mo) mo.checked = true;
   $("f-html").value = d.html || "";
-  const r = document.querySelector('input[name="op"][value="' + d.op + '"]'); if (r) r.checked = true;
+  const op = d.op === "タップ" ? "クリック" : d.op; // 前の版の「タップ」はクリックにまとめた
+  const r = document.querySelector('input[name="op"][value="' + op + '"]'); if (r) r.checked = true;
   if (d.state) state = Object.assign(state, d.state);
 }
 
@@ -395,6 +436,23 @@ function check6(html) {
   return why.slice(0, 8);
 }
 
+function check9(html, inp) {
+  const why = [];
+  // 公開先URLが空のときは og:url が空・og:image が og.png でもよい（Markdown 形式などだけ落とす）
+  const okUrl = (v) => /^https?:\/\/[^\s\[\]()<>"'`]+$/.test(v) || (!inp.url && /^[^\s\[\]()<>"'`]*$/.test(v));
+  const reMeta = /<meta\b[^>]*>/gi; let m;
+  while ((m = reMeta.exec(html))) {
+    const tag = m[0];
+    const prop = (/\b(?:property|name)\s*=\s*["']?(og:url|og:image|twitter:image)["'\s>]/i.exec(tag) || [])[1];
+    if (!prop) continue;
+    const v = ((/\bcontent\s*=\s*"([^"]*)"/i.exec(tag) || /\bcontent\s*=\s*'([^']*)'/i.exec(tag) || [])[1] || "").trim();
+    if (!okUrl(v)) why.push(lineOf(html, m.index) + "行目：" + prop + " が URL だけになっていません" + (/\[[^\]]*\]\(/.test(v) ? "（Markdownリンク形式 [表示](URL) です。URL だけにしてください）" : "") + "：" + snippet(v || "（空）"));
+  }
+  const cfg = /\bMG_CONFIG\s*=\s*\{[\s\S]*?\burl\s*:\s*(["'])([^"']*)\1/.exec(html);
+  if (cfg && cfg[2] && !okUrl(cfg[2].trim())) why.push(lineOf(html, cfg.index) + "行目：MG_CONFIG の url（シェア文のURL）が URL だけになっていません：" + snippet(cfg[2]));
+  return why;
+}
+
 // ===== og.png（canvas で作る） =====
 const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif';
 function wrapText(ctx, text, maxW) {
@@ -424,12 +482,13 @@ function splitTwo(ctx, text, maxW) {
   return best ? best.lines : null;
 }
 async function makeOg(inp) {
+  const th = MOODS[inp.mood] || MOODS[MOOD_DEFAULT];
   const W = 1200, H = 630, PADX = 80, MAXW = W - PADX * 2;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#FFF8EC"; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#E0603A"; ctx.fillRect(0, H - 22, W, 22);
-  ctx.fillStyle = "#F1E4CC"; ctx.beginPath(); ctx.arc(W - 70, 80, 190, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = th.accent; ctx.fillRect(0, H - 22, W, 22);
+  ctx.fillStyle = th.soft; ctx.beginPath(); ctx.arc(W - 70, 80, 190, 0, Math.PI * 2); ctx.fill();
   // タイトル：1行で大きく入るならそのまま。入らなければ、行の長さがそろう位置で2行に。それでも長いときは3行まで
   const tries = [];
   for (let s = 124; s >= 84; s -= 4) tries.push([s, () => (ctx.measureText(inp.title).width <= MAXW ? [inp.title] : null)]);
@@ -449,11 +508,11 @@ async function makeOg(inp) {
   const lh = Math.round(size * 1.22), dlh = Math.round(dsize * 1.5);
   const block = tl.length * lh + (dl.length ? 34 + dl.length * dlh : 0);
   let y = Math.max(70, Math.round((H - 22 - 70 - block) / 2) + 20);
-  ctx.textBaseline = "top"; ctx.fillStyle = "#3E2A1E"; ctx.font = "bold " + size + "px " + FONT;
+  ctx.textBaseline = "top"; ctx.fillStyle = th.text; ctx.font = "bold " + size + "px " + FONT;
   for (const l of tl) { ctx.fillText(l, PADX, y); y += lh; }
-  ctx.fillStyle = "#6B5440"; ctx.font = dsize + "px " + FONT; y += 34;
+  ctx.fillStyle = th.sub; ctx.font = dsize + "px " + FONT; y += 34;
   for (const l of dl) { ctx.fillText(l, PADX, y); y += dlh; }
-  ctx.fillStyle = "#E0603A"; ctx.font = "bold 30px " + FONT; ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = th.accent; ctx.font = "bold 30px " + FONT; ctx.textBaseline = "alphabetic";
   const foot = (inp.tag ? inp.tag + "　" : "") + "ミニゲーム";
   const fl = wrapText(ctx, foot, MAXW)[0] || "";
   ctx.fillText(fl, PADX, H - 50);
@@ -550,7 +609,8 @@ $("b-paste").addEventListener("click", async () => {
   catch (e) { $("m-extract").textContent = "クリップボードを読めない環境です。欄に直接貼ってください。"; $("m-extract").className = "msg err"; }
 });
 
-const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている"];
+const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "og:url・og:image が URL だけの形"];
+const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8]; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
 
 $("b-check").addEventListener("click", async () => {
   const inp = readInput();
@@ -570,7 +630,7 @@ $("b-check").addEventListener("click", async () => {
 
   const og = await makeOg(inp);
   const readme = makeReadme(inp);
-  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme)];
+  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html, inp)];
   const list = $("o-checks"); list.innerHTML = "";
   res.forEach((why, i) => {
     const li = document.createElement("li"); li.className = why.length ? "fail" : "pass";
@@ -579,15 +639,15 @@ $("b-check").addEventListener("click", async () => {
     if (why.length) { const w = document.createElement("span"); w.className = "why"; w.textContent = why.join("\n"); li.append(w); }
     list.append(li);
   });
-  const gameFails = res.slice(0, 6).map((w, i) => [i, w]).filter(([, w]) => w.length);
+  const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w.length);
   const allPass = res.every((w) => !w.length);
   state.lastHtml = html; state.lastFailed = gameFails.length > 0;
   $("o-rewrites").textContent = String(state.rewrites);
 
   $("box-rewrite").hidden = true; $("box-human").hidden = true;
   if (gameFails.length) {
-    if (state.rewrites >= MAX_REWRITES) { $("box-human").hidden = false; }
-    else {
+    if (state.rewrites >= MAX_REWRITES) $("box-human").hidden = false;
+    {
       const reasons = gameFails.map(([i, w]) => (i + 1) + ". " + CHECK_NAMES[i] + "\n" + w.map((x) => "  - " + x).join("\n")).join("\n");
       $("o-rewrite").value = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": reasons });
       $("m-copy-rewrite").textContent = "";
@@ -631,8 +691,22 @@ $("b-zip").addEventListener("click", async () => {
 });
 
 for (const el of document.querySelectorAll("#sec-input input, #sec-input textarea, #f-html")) el.addEventListener("input", save);
-for (const el of document.querySelectorAll('input[name="op"]')) el.addEventListener("change", save);
+for (const el of document.querySelectorAll('input[name="op"], input[name="mood"]')) el.addEventListener("change", save);
 
+(function buildMoods() {
+  const box = $("f-mood");
+  for (const name of Object.keys(MOODS)) {
+    const m = MOODS[name];
+    const lb = document.createElement("label");
+    const ip = document.createElement("input"); ip.type = "radio"; ip.name = "mood"; ip.value = name; if (name === MOOD_DEFAULT) ip.checked = true;
+    const sp = document.createElement("span");
+    const b = document.createElement("b"); b.textContent = name;
+    const sw = document.createElement("span"); sw.className = "swatch";
+    for (const c of [m.bg, m.text, m.accent]) { const i = document.createElement("i"); i.style.background = c; sw.append(i); }
+    const sm = document.createElement("small"); sm.textContent = m.rule;
+    sp.append(b, sw, sm); lb.append(ip, sp); box.append(lb);
+  }
+})();
 load();
 setStep(1);
 if (state.prompted && $("f-title").value.trim()) {
