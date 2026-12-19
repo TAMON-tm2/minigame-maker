@@ -62,6 +62,7 @@ ol.checks li.pass .mark { color: #1E8449; }
 ol.checks li.fail .mark { color: #C0392B; }
 ol.checks li .why { display: block; margin: 4px 0 0 1.6em; font-size: 13px; color: #7A3B2E; white-space: pre-wrap; word-break: break-all; }
 .count { font-weight: bold; }
+.checked { font-weight: bold; }
 iframe.play { width: 100%; max-width: 420px; height: 720px; max-height: 80vh; border: 2px solid #3E2A1E; border-radius: 14px; background: #FFF; display: block; margin: 10px auto 0; }
 .preview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 @media (max-width: 600px) { .preview { grid-template-columns: 1fr; } }
@@ -74,9 +75,9 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
 <body>
 <main>
   <h1>ミニゲーム生成パッケージ</h1>
-  <p class="lead">ゲームの内容を入力すると、無料チャットに投げる用プロンプトを作ります。返ってきたHTMLを機械チェックし、試遊して確かめたら、公開用ファイル全部入りのzipをダウンロードできます。すべてこのブラウザの中だけで動き、どこにも送信しません。</p>
+  <p class="lead">ゲームの内容を入力すると、無料チャットに投げる用プロンプトを作ります。返ってきたHTMLを機械チェックし、動作テストで確かめたら、公開用ファイル全部入りのzipをダウンロードできます。すべてこのブラウザの中だけで動き、どこにも送信しません。</p>
   <ol class="steps" id="steps">
-    <li data-s="1">1 入力</li><li data-s="2">2 プロンプト</li><li data-s="3">3 チェック</li><li data-s="4">4 試遊</li><li data-s="5">5 zip</li>
+    <li data-s="1">1 入力</li><li data-s="2">2 プロンプト</li><li data-s="3">3 チェック</li><li data-s="4">4 動作テスト</li><li data-s="5">5 zip</li>
   </ol>
 
   <section class="card" id="sec-input">
@@ -101,9 +102,9 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <input type="url" id="f-url" placeholder="https://tamon-tm2.github.io/waribashi/">
     <label>操作</label>
     <div class="choices" id="f-op">
-      <label><input type="radio" name="op" value="クリック" checked><span><b>クリック</b><small>押す操作だけ。スマホのタップも含む</small></span></label>
+      <label><input type="radio" name="op" value="適宜判断" checked><span><b>適宜判断</b><small>ゲームの内容に合わせて生成AIが選ぶ</small></span></label>
+      <label><input type="radio" name="op" value="クリック"><span><b>クリック</b><small>押す操作だけ。スマホのタップも含む</small></span></label>
       <label><input type="radio" name="op" value="ドラッグ"><span><b>ドラッグ</b><small>指やマウスでなぞる操作</small></span></label>
-      <label><input type="radio" name="op" value="適宜判断"><span><b>適宜判断</b><small>ゲームの内容に合わせて生成AIが選ぶ</small></span></label>
     </div>
     <label>見た目の雰囲気</label>
     <div class="choices moods" id="f-mood"></div>
@@ -128,6 +129,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
       <span>書き直し回数：<span class="count" id="o-rewrites">0</span> / 2 回</span>
     </div>
     <p class="msg" id="m-extract"></p>
+    <p class="msg checked" id="m-checked" aria-live="polite"></p>
     <ol class="checks" id="o-checks"></ol>
     <div id="box-rewrite" hidden>
       <p class="note">落ちた項目があります。下の書き直し用プロンプトをコピーして、<b>さっきと同じチャットの続き</b>に貼ってください（「さっきの」が通じるように）。返ってきたHTMLを上の欄に貼り直して、もう一度チェックします。</p>
@@ -138,10 +140,10 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
   </section>
 
   <section class="card" id="sec-play" hidden>
-    <h2>4. 試遊（人間が確認）</h2>
-    <p class="msg">面白さ・操作感は機械チェックでは見ていません。ここで実際に遊んで確かめてください。安全のため、試遊中はシェアボタンを押しても X は開きません。</p>
+    <h2>4. 動作テスト</h2>
+    <p class="msg">面白さ・操作感は機械チェックでは見ていません。ここで実際に遊んで確かめてください。安全のため、動作テスト中はシェアボタンを押しても X は開きません。</p>
     <div class="btns"><button type="button" class="sub" id="b-reload">最初から遊び直す</button></div>
-    <iframe class="play" id="o-play" sandbox="allow-scripts" title="試遊"></iframe>
+    <iframe class="play" id="o-play" sandbox="allow-scripts" title="動作テスト"></iframe>
     <label style="margin-top:14px"><input type="checkbox" id="f-played"> 遊んで確認しました</label>
   </section>
 
@@ -212,6 +214,7 @@ const README_TEMPLATE = `# {{タイトル}}
 // 操作（3種類）：プロンプトに入れる指示と、スタート画面・README に出す説明
 // 適宜判断のときは、スタート画面の遊び方に生成AIが選んだ操作を書き込む（書き込み忘れはチェック4で落とす）
 const HOWTO_SLOT = "【ここを選んだ操作の説明に書き換える】";
+const OP_DEFAULT = "適宜判断";
 const OPS = {
   "クリック": { rule: "操作はクリック（スマホのタップ含む）だけに絞る", howto: "クリック（スマホはタップ）" },
   "ドラッグ": { rule: "操作はドラッグだけに絞る", howto: "ドラッグ（指やマウスでなぞる）" },
@@ -254,7 +257,7 @@ function normTag(t) {
   return (t || "").trim().split(/[\s　]+/).filter(Boolean).map((x) => (x[0] === "#" || x[0] === "＃") ? "#" + x.slice(1) : "#" + x).join(" ");
 }
 function readInput() {
-  const op = (document.querySelector('input[name="op"]:checked') || {}).value || "クリック";
+  const op = (document.querySelector('input[name="op"]:checked') || {}).value || OP_DEFAULT;
   return {
     title: $("f-title").value.trim(),
     content: $("f-content").value.trim(),
@@ -322,8 +325,8 @@ function load() {
   $("f-tag").value = d.tag || ""; $("f-url").value = d.url || "";
   const mo = document.querySelector('input[name="mood"][value="' + (typeof d.mood === "string" && Object.prototype.hasOwnProperty.call(MOODS, d.mood) ? d.mood : MOOD_DEFAULT) + '"]'); if (mo) mo.checked = true;
   $("f-html").value = d.html || "";
-  // 前の版の「タップ」「クリック」はクリックにまとめた。知らない値は初期値（クリック）のまま
-  const op = (d.op === "タップ" || d.op === "クリック") ? "クリック" : (typeof d.op === "string" && Object.prototype.hasOwnProperty.call(OPS, d.op) ? d.op : "クリック");
+  // 前の版の「タップ」「クリック」はクリックにまとめた。知らない値は初期値（適宜判断）にする
+  const op = (d.op === "タップ" || d.op === "クリック") ? "クリック" : (typeof d.op === "string" && Object.prototype.hasOwnProperty.call(OPS, d.op) ? d.op : OP_DEFAULT);
   const r = document.querySelector('input[name="op"][value="' + op + '"]'); if (r) r.checked = true;
   if (d.state) state = Object.assign(state, d.state);
 }
@@ -373,6 +376,14 @@ function check1(html, ex) {
   const why = [];
   if (ex.truncated) why.push("</html> がありません。途中で切れている可能性があります（長さ制限）。");
   if (!/<!DOCTYPE/i.test(html)) why.push("<!DOCTYPE がありません。");
+  // <script> と <style> の閉じ忘れ：ブラウザと同じく、開いたら次の閉じタグまでを中身として読む
+  const t = html.replace(/<!--[\s\S]*?-->/g, blank);
+  const reOpen = /<(script|style)\b[^>]*>/gi; let m;
+  while ((m = reOpen.exec(t))) {
+    const close = new RegExp("</" + m[1] + "\\s*>", "i").exec(t.slice(reOpen.lastIndex));
+    if (!close) { why.push(lineOf(html, m.index) + "行目の <" + m[1].toLowerCase() + "> に閉じタグ </" + m[1].toLowerCase() + "> がありません。"); break; }
+    reOpen.lastIndex += close.index + close[0].length;
+  }
   for (const sc of scripts(html)) {
     if (/\bsrc\s*=/.test(sc.attrs)) continue;
     const t = (/\btype\s*=\s*["']?([^"'\s>]+)/i.exec(sc.attrs) || [])[1];
@@ -627,11 +638,21 @@ $("b-prompt").addEventListener("click", () => {
   state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: true };
   $("o-rewrites").textContent = "0";
   $("sec-prompt").hidden = false; $("sec-check").hidden = false;
-  $("o-checks").innerHTML = ""; $("box-rewrite").hidden = true; $("box-human").hidden = true;
-  $("sec-play").hidden = true; $("sec-zip").hidden = true; $("m-extract").textContent = "";
+  // 前のプロンプトの結果（貼ったHTML・チェック結果・書き直し・動作テスト・zip）はすぐ空にする
+  $("f-html").value = ""; $("m-copy-prompt").textContent = "";
+  clearResults();
+  checkCount = 0;
   setStep(2); save();
   $("sec-prompt").scrollIntoView({ behavior: "smooth", block: "start" });
 });
+let checkCount = 0;
+function clearResults() {
+  $("o-checks").innerHTML = ""; $("m-extract").textContent = ""; $("m-checked").textContent = "";
+  $("box-rewrite").hidden = true; $("box-human").hidden = true; $("o-rewrite").value = ""; $("m-copy-rewrite").textContent = "";
+  $("sec-play").hidden = true; $("sec-zip").hidden = true; $("o-play").removeAttribute("srcdoc");
+  $("f-played").checked = false; $("m-zip").textContent = "";
+  current = { html: "", og: null, readme: "", allPass: false };
+}
 $("b-copy-prompt").addEventListener("click", () => copyFrom($("o-prompt"), $("m-copy-prompt")));
 $("b-copy-rewrite").addEventListener("click", () => copyFrom($("o-rewrite"), $("m-copy-rewrite")));
 $("b-paste").addEventListener("click", async () => {
@@ -648,17 +669,21 @@ $("b-check").addEventListener("click", async () => {
   const me = $("m-extract");
   if (!raw.trim()) { me.textContent = "HTMLを貼ってください"; me.className = "msg err"; return; }
   if (!inp.title) { me.textContent = "1. のタイトルを入れてください（og.png と README に使います）"; me.className = "msg err"; return; }
-  $("o-checks").innerHTML = ""; me.textContent = "チェック中…"; me.className = "msg";
+  // もう一度チェックしたと分かるよう、前の結果をいったん消してから出し直す
+  clearResults(); me.textContent = "チェック中…"; me.className = "msg";
+  $("b-check").disabled = true;
+  await new Promise((r) => setTimeout(r, 350));
+  $("b-check").disabled = false;
   const ex = extractHtml(raw);
   if (ex.truncated) { me.textContent = "</html> がありません。途中で切れているようです（生成が長さ制限で切れた可能性）。チャットに「続きを出して」と頼むか、書き直しを頼んでください。"; me.className = "msg err"; }
   else if (ex.trimmed) { me.textContent = "説明文や ``` を取り除いて、<!DOCTYPE から </html> までを切り出しました。"; me.className = "msg ok"; }
   else { me.textContent = "チェックしました"; me.className = "msg"; }
-  // Markdownリンク形式の URL（表示文字＝URL）を URL だけに直す。試遊と zip にはこの直したあとの HTML を使う
+  // Markdownリンク形式の URL（表示文字＝URL）を URL だけに直す。動作テストと zip にはこの直したあとの HTML を使う
   const fixed = fixMdUrls(ex.html);
   const html = fixed.html;
   if (fixed.count) {
     const fm = document.createElement("span"); fm.className = "md-fixed";
-    fm.textContent = "Markdown形式のURLを" + fixed.count + "件直しました（試遊とzipには直したあとのHTMLを使います）";
+    fm.textContent = "Markdown形式のURLを" + fixed.count + "件直しました（動作テストとzipには直したあとのHTMLを使います）";
     me.append(document.createElement("br"), fm);
   }
 
@@ -678,6 +703,11 @@ $("b-check").addEventListener("click", async () => {
   });
   const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w.length);
   const allPass = res.every((w) => !w.length);
+  checkCount++;
+  const passN = res.filter((w) => !w.length).length;
+  const mc = $("m-checked");
+  mc.textContent = checkCount + "回目のチェック（" + new Date().toLocaleTimeString("ja-JP") + "）：9項目中 " + passN + " 項目合格" + (allPass ? "" : "、" + (9 - passN) + " 項目不合格");
+  mc.className = "msg checked " + (allPass ? "ok" : "err");
   state.lastHtml = html; state.lastFailed = gameFails.length > 0;
   $("o-rewrites").textContent = String(state.rewrites);
 
@@ -710,7 +740,7 @@ $("b-check").addEventListener("click", async () => {
 $("b-reload").addEventListener("click", () => { if (current.html) $("o-play").srcdoc = current.html + "\n<!-- " + Date.now() + " -->"; });
 function updateZip() {
   $("b-zip").disabled = !(current.allPass && $("f-played").checked);
-  $("m-zip").textContent = !current.allPass ? "チェック7・8が通っていません" : $("f-played").checked ? "" : "試遊して「遊んで確認しました」に印を付けるとダウンロードできます";
+  $("m-zip").textContent = !current.allPass ? "チェック7・8が通っていません" : $("f-played").checked ? "" : "動作テストで遊んで「遊んで確認しました」に印を付けるとダウンロードできます";
   if (current.allPass && $("f-played").checked) setStep(5);
 }
 $("f-played").addEventListener("change", updateZip);
