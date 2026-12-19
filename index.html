@@ -66,6 +66,9 @@ ol.checks li .why { display: block; margin: 4px 0 0 1.6em; font-size: 13px; colo
 iframe.play { width: 100%; max-width: 420px; height: 720px; max-height: 80vh; border: 2px solid #3E2A1E; border-radius: 14px; background: #FFF; display: block; margin: 10px auto 0; }
 .preview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 @media (max-width: 600px) { .preview { grid-template-columns: 1fr; } }
+.ogedit { margin: 12px 0 0; padding: 10px 12px; border: 1px dashed #CDB894; border-radius: 9px; }
+.ogedit label { margin-top: 8px; }
+.ogedit textarea { min-height: 0; }
 .preview img { width: 100%; border: 1px solid #E8D9BF; border-radius: 8px; display: block; }
 .preview pre { margin: 0; white-space: pre-wrap; font-size: 13px; background: #FFFDF8; border: 1px solid #E8D9BF; border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; }
 footer { font-size: 13px; color: #7A6450; text-align: center; }
@@ -150,7 +153,19 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
   <section class="card" id="sec-zip" hidden>
     <h2>5. 公開用ファイルをダウンロード</h2>
     <div class="preview">
-      <div><b>og.png</b>（1200×630）<img id="o-og" alt="シェア用画像"></div>
+      <div><b>og.png</b>（1200×630）<img id="o-og" alt="シェア用画像">
+        <div class="ogedit" id="og-edit">
+          <b>og.png の文言を直す</b> <small>（直すとすぐ画像に反映されます。改行も使えます）</small>
+          <label for="f-og-title">タイトル <small>（3行まで）</small></label>
+          <textarea id="f-og-title" rows="2"></textarea>
+          <label for="f-og-desc">説明 <small>（2行に入りきらない分は「…」）</small></label>
+          <textarea id="f-og-desc" rows="3"></textarea>
+          <label for="f-og-foot">下の行</label>
+          <input type="text" id="f-og-foot">
+          <div class="btns"><button type="button" class="sub" id="b-og-reset">入力内容に戻す</button></div>
+          <p class="msg" id="m-og" aria-live="polite"></p>
+        </div>
+      </div>
       <div><b>README.md</b><pre id="o-readme"></pre></div>
     </div>
     <div class="btns"><button type="button" id="b-zip" disabled>zipをダウンロード</button><span class="msg" id="m-zip"></span></div>
@@ -520,7 +535,16 @@ function splitTwo(ctx, text, maxW) {
   }
   return best ? best.lines : null;
 }
-async function makeOg(inp) {
+// og.png の文言：入力内容から作る初期値。5. で直したら state.ogText に入れて、そちらを使う
+function ogDefault(inp) {
+  return { title: inp.title, desc: inp.content.replace(/\s+/g, " "), foot: (inp.tag ? inp.tag + "　" : "") + "ミニゲーム" };
+}
+function ogText(inp) {
+  const o = state.ogText;
+  return o && typeof o.title === "string" ? { title: o.title, desc: String(o.desc || ""), foot: String(o.foot || "") } : ogDefault(inp);
+}
+async function makeOg(inp, txt) {
+  txt = txt || ogText(inp);
   const th = MOODS[inp.mood] || MOODS[MOOD_DEFAULT];
   const W = 1200, H = 630, PADX = 80, MAXW = W - PADX * 2;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -529,16 +553,24 @@ async function makeOg(inp) {
   ctx.fillStyle = th.accent; ctx.fillRect(0, H - 22, W, 22);
   ctx.fillStyle = th.soft; ctx.beginPath(); ctx.arc(W - 70, 80, 190, 0, Math.PI * 2); ctx.fill();
   // タイトル：1行で大きく入るならそのまま。入らなければ、行の長さがそろう位置で2行に。それでも長いときは3行まで
+  // 改行を入れて直したときは、その改行の位置で分ける（3行まで）
+  const title = txt.title.replace(/\r/g, "").split("\n").map((s) => s.trim()).filter(Boolean).join("\n");
   const tries = [];
-  for (let s = 124; s >= 84; s -= 4) tries.push([s, () => (ctx.measureText(inp.title).width <= MAXW ? [inp.title] : null)]);
-  for (let s = 120; s >= 56; s -= 4) tries.push([s, () => splitTwo(ctx, inp.title, MAXW)]);
-  for (let s = 64; s >= 36; s -= 4) tries.push([s, () => { const w = wrapText(ctx, inp.title, MAXW); return w.length <= 3 ? w : null; }]);
+  if (title.includes("\n")) {
+    const given = title.split("\n");
+    for (let s = 124; s >= 36; s -= 4) tries.push([s, () => (given.length <= 3 && given.every((l) => ctx.measureText(l).width <= MAXW) ? given : null)]);
+  } else {
+    for (let s = 124; s >= 84; s -= 4) tries.push([s, () => (ctx.measureText(title).width <= MAXW ? [title] : null)]);
+    for (let s = 120; s >= 56; s -= 4) tries.push([s, () => splitTwo(ctx, title, MAXW)]);
+    for (let s = 64; s >= 36; s -= 4) tries.push([s, () => { const w = wrapText(ctx, title, MAXW); return w.length <= 3 ? w : null; }]);
+  }
   let size = 36, tl = null;
   for (const [s, fn] of tries) { ctx.font = "bold " + s + "px " + FONT; tl = fn(); if (tl) { size = s; break; } }
-  if (!tl) { ctx.font = "bold 36px " + FONT; tl = wrapText(ctx, inp.title, MAXW); }
-  // 説明：2行まで、はみ出す分は「…」
+  if (!tl) { ctx.font = "bold 36px " + FONT; tl = title.split("\n").flatMap((l) => wrapText(ctx, l, MAXW)); }
+  // 説明：2行まで、はみ出す分は「…」。改行を入れたらそこで分ける
   const dsize = 36; ctx.font = dsize + "px " + FONT;
-  let dl = inp.content ? wrapText(ctx, inp.content.replace(/\s+/g, " "), MAXW) : [];
+  let dl = txt.desc.replace(/\r/g, "").split("\n").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean).flatMap((l) => wrapText(ctx, l, MAXW));
+  const descCut = dl.length > 2;
   if (dl.length > 2) {
     let last = dl[1];
     while (last && ctx.measureText(last + "…").width > MAXW) last = last.slice(0, -1);
@@ -552,11 +584,11 @@ async function makeOg(inp) {
   ctx.fillStyle = th.sub; ctx.font = dsize + "px " + FONT; y += 34;
   for (const l of dl) { ctx.fillText(l, PADX, y); y += dlh; }
   ctx.fillStyle = th.accent; ctx.font = "bold 30px " + FONT; ctx.textBaseline = "alphabetic";
-  const foot = (inp.tag ? inp.tag + "　" : "") + "ミニゲーム";
-  const fl = wrapText(ctx, foot, MAXW)[0] || "";
-  ctx.fillText(fl, PADX, H - 50);
+  const foot = txt.foot.replace(/\s*\n\s*/g, " ").trim();
+  const fw = foot ? wrapText(ctx, foot, MAXW) : [];
+  ctx.fillText(fw[0] || "", PADX, H - 50);
   const blob = await new Promise((r) => c.toBlob(r, "image/png"));
-  return { blob: blob, titleLines: tl, overflow: tl.length > 3 };
+  return { blob: blob, title: title, titleLines: tl, overflow: tl.length > 3, descCut: descCut, footCut: fw.length > 1 };
 }
 
 async function check7(inp, og) {
@@ -569,8 +601,10 @@ async function check7(inp, og) {
   const w = dv.getUint32(16), h = dv.getUint32(20);
   if (w !== 1200 || h !== 630) why.push("大きさが " + w + "x" + h + " です（1200x630 が必要）。");
   const drawn = og.titleLines.join("").replace(/\s+/g, "");
-  if (!inp.title || drawn !== inp.title.replace(/\s+/g, "")) why.push("タイトルが入っていません。");
-  if (og.overflow) why.push("タイトルが長すぎて収まりません。短くしてください。");
+  const want = (og.title || "").replace(/\s+/g, "");
+  if (!want || drawn !== want) why.push("タイトルが入っていません。");
+  if (og.overflow) why.push("タイトルが長すぎて収まりません。短くしてください（改行は3行まで）。");
+  if (og.footCut) why.push("下の行が長すぎて途中で切れています。短くしてください。");
   return why;
 }
 
@@ -699,21 +733,10 @@ $("b-check").addEventListener("click", async () => {
   const og = await makeOg(inp);
   const readme = makeReadme(inp);
   const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html)];
-  const list = $("o-checks"); list.innerHTML = "";
-  res.forEach((why, i) => {
-    const li = document.createElement("li"); li.className = why.length ? "fail" : "pass";
-    const mark = document.createElement("span"); mark.className = "mark"; mark.textContent = why.length ? "✗" : "✓";
-    li.append(mark, (i + 1) + ". " + CHECK_NAMES[i]);
-    if (why.length) { const w = document.createElement("span"); w.className = "why"; w.textContent = why.join("\n"); li.append(w); }
-    list.append(li);
-  });
+  checkCount++;
+  renderChecks(res, new Date().toLocaleTimeString("ja-JP"));
   const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w.length);
   const allPass = res.every((w) => !w.length);
-  checkCount++;
-  const passN = res.filter((w) => !w.length).length;
-  const mc = $("m-checked");
-  mc.textContent = checkCount + "回目のチェック（" + new Date().toLocaleTimeString("ja-JP") + "）：9項目中 " + passN + " 項目合格" + (allPass ? "" : "、" + (9 - passN) + " 項目不合格");
-  mc.className = "msg checked " + (allPass ? "ok" : "err");
   state.lastHtml = html; state.lastFailed = gameFails.length > 0;
   $("o-rewrites").textContent = String(state.rewrites);
 
@@ -727,12 +750,11 @@ $("b-check").addEventListener("click", async () => {
       $("box-rewrite").hidden = false;
     }
   }
-  current = { html: html, og: og, readme: readme, allPass: allPass };
+  current = { html: html, og: og, readme: readme, allPass: allPass, res: res, time: new Date().toLocaleTimeString("ja-JP") };
   if (!gameFails.length) {
     $("o-play").srcdoc = html;
     $("sec-play").hidden = false; $("sec-zip").hidden = false;
-    if ($("o-og").src) URL.revokeObjectURL($("o-og").src);
-    $("o-og").src = URL.createObjectURL(og.blob);
+    showOg(og); fillOgFields(inp);
     $("o-readme").textContent = readme;
     $("f-played").checked = false; updateZip();
     setStep(4);
@@ -741,6 +763,61 @@ $("b-check").addEventListener("click", async () => {
     setStep(3);
   }
   save();
+});
+
+function renderChecks(res, time) {
+  const list = $("o-checks"); list.innerHTML = "";
+  res.forEach((why, i) => {
+    const li = document.createElement("li"); li.className = why.length ? "fail" : "pass";
+    const mark = document.createElement("span"); mark.className = "mark"; mark.textContent = why.length ? "✗" : "✓";
+    li.append(mark, (i + 1) + ". " + CHECK_NAMES[i]);
+    if (why.length) { const w = document.createElement("span"); w.className = "why"; w.textContent = why.join("\n"); li.append(w); }
+    list.append(li);
+  });
+  const allPass = res.every((w) => !w.length);
+  const passN = res.filter((w) => !w.length).length;
+  const mc = $("m-checked");
+  mc.textContent = checkCount + "回目のチェック（" + time + "）：9項目中 " + passN + " 項目合格" + (allPass ? "" : "、" + (9 - passN) + " 項目不合格");
+  mc.className = "msg checked " + (allPass ? "ok" : "err");
+}
+function showOg(og) {
+  if ($("o-og").src) URL.revokeObjectURL($("o-og").src);
+  $("o-og").src = URL.createObjectURL(og.blob);
+}
+// ===== og.png の文言を直す =====
+function fillOgFields(inp) {
+  const t = ogText(inp);
+  $("f-og-title").value = t.title; $("f-og-desc").value = t.desc; $("f-og-foot").value = t.foot;
+  ogMsg(current.og, current.res ? current.res[6] : []);
+}
+function ogMsg(og, why) {
+  const m = $("m-og");
+  if (why && why.length) { m.textContent = why.join(" "); m.className = "msg err"; }
+  else if (og && og.descCut) { m.textContent = "説明は2行に入りきらない分を「…」で省いています。"; m.className = "msg"; }
+  else { m.textContent = state.ogText ? "直した文言で og.png を作りました（zip にもこの画像が入ります）" : ""; m.className = "msg ok"; }
+}
+let ogTimer = null, ogSeq = 0;
+async function redrawOg() {
+  if (!current.html) return;
+  const inp = readInput(); const seq = ++ogSeq;
+  const og = await makeOg(inp);
+  const why = await check7(inp, og);
+  if (seq !== ogSeq) return; // もっと新しい入力がある
+  current.og = og; current.res[6] = why;
+  current.allPass = current.res.every((w) => !w.length);
+  renderChecks(current.res, current.time);
+  showOg(og); ogMsg(og, why); updateZip();
+}
+for (const id of ["f-og-title", "f-og-desc", "f-og-foot"]) {
+  $(id).addEventListener("input", () => {
+    state.ogText = { title: $("f-og-title").value, desc: $("f-og-desc").value, foot: $("f-og-foot").value };
+    save();
+    clearTimeout(ogTimer); ogTimer = setTimeout(redrawOg, 200);
+  });
+}
+$("b-og-reset").addEventListener("click", () => {
+  state.ogText = null; save();
+  fillOgFields(readInput()); clearTimeout(ogTimer); redrawOg();
 });
 
 $("b-reload").addEventListener("click", () => { if (current.html) $("o-play").srcdoc = current.html + "\n<!-- " + Date.now() + " -->"; });
