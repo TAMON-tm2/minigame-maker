@@ -2,7 +2,7 @@
 
 ゲームの内容を入力すると、無料チャットに投げる用プロンプトを生成し、返ってきたHTMLを機械チェックして、公開用ファイル全部入りのzipをダウンロードできます。
 
-公開ページ：https://tamon-tm2.github.io/mini-game-maker/
+公開ページ：https://tamon-tm2.github.io/minigame-maker/
 
 ## 使い方
 
