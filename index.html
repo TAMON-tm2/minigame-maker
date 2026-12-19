@@ -95,6 +95,19 @@ iframe.play { width: 100%; max-width: 420px; height: 720px; max-height: 80vh; bo
 .choices.ext-list { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 6px; }
 @media (max-width: 420px) { .choices.ext-list { grid-template-columns: 1fr; } }
 .ext-id { font-family: ui-monospace, Consolas, monospace; }
+/* 読み込んだ部品の一覧：多くなったら枠の中でスクロール */
+.ext-scroll { max-height: 440px; overflow-y: auto; margin-top: 6px; padding: 2px; }
+.ext-list2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+@media (max-width: 420px) { .ext-list2 { grid-template-columns: 1fr; } }
+.ext-item { display: flex; flex-direction: column; border: 1px solid #CDB894; border-radius: 9px; background: #FFFDF8; }
+.ext-item:has(input:checked) { border-color: #E0603A; box-shadow: 0 0 0 1px #E0603A; background: #FFF3EA; }
+.ext-item label { display: flex; align-items: flex-start; gap: 8px; flex: 1; font-weight: normal; margin: 0; padding: 9px 10px 2px; cursor: pointer; }
+.ext-item label > span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.ext-item input { margin-top: 4px; }
+.ext-item small { font-size: 12px; color: #7A6450; line-height: 1.5; overflow-wrap: anywhere; }
+.ext-from { color: #5E4A38 !important; }
+button.mini { padding: 3px 12px; font-size: 13px; border-width: 1.5px; }
+.ext-del { align-self: flex-end; margin: 2px 8px 8px; }
 .tpl-form { margin: 12px 0 0; padding: 10px 12px; border: 1px dashed #CDB894; border-radius: 9px; }
 .tpl-form .ext-name { margin-top: 0; }
 .preset-desc { display: block; font-weight: normal; color: #7A6450; }
@@ -160,16 +173,16 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <div class="ext" id="ext-box">
       <div class="btns" style="margin-top:0">
         <button type="button" class="sub" id="b-ext-load">拡張部品を読み込む</button>
-        <button type="button" class="sub" id="b-ext-clear" hidden>読み込みを解除</button>
+        <button type="button" class="sub" id="b-ext-clear" hidden>部品を全部解除</button>
         <input type="file" id="f-ext" accept=".json,application/json" hidden>
       </div>
       <p class="msg" id="m-ext" aria-live="polite"></p>
       <div id="ext-info" hidden>
         <p class="ext-name" id="o-ext-name"></p>
         <p class="hint" style="margin-top:0">使う部品にチェックを入れてください。チェックした部品だけプロンプトに入ります。</p>
-        <div class="choices ext-list" id="o-ext-list"></div>
+        <div class="ext-scroll"><div class="ext-list2" id="o-ext-list"></div></div>
       </div>
-      <p class="hint">部品ファイルはこのブラウザの中だけで読み取ります。どこにも送信しません。読み込んだ部品はこのブラウザに保存され、次に開いたときも使えます。</p>
+      <p class="hint">部品ファイルを読み込むたびに、部品が追加されます（同じ id の部品は新しい方で置き換え）。部品ファイルはこのブラウザの中だけで読み取ります。どこにも送信しません。読み込んだ部品はこのブラウザに保存され、次に開いたときも使えます。</p>
     </div>
     <div class="btns"><button type="button" id="b-prompt">プロンプトを作る</button></div>
     <p class="msg" id="m-input" aria-live="polite"></p>
@@ -374,7 +387,7 @@ function readInput() {
 const EXT_KEY = "minigame-maker:ext";
 const EXT_MAX_BYTES = 1024 * 1024;
 const BASE_IDS = ["mg-app", "mg-start", "mg-start-btn", "mg-game", "mg-result", "mg-score", "mg-label", "mg-diagnosis", "mg-share", "mg-again"];
-let ext = { pack: null, selected: [] };
+let ext = { parts: [], selected: [] };
 const hasIdAttr = (html, id) => new RegExp("\\bid\\s*=\\s*[\"']?" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\"'\\s>]").test(html);
 // 読み込んだファイルの形を確かめる。parts（拡張部品）と templates（テンプレート）のどちらか、または両方を持つ。
 // おかしいところは全部理由にして返す（1つでもあれば何も読み込まない）
@@ -472,32 +485,58 @@ function validateTemplates(list, why) {
   });
   return out;
 }
+// 部品は読み込むたびに追加する（同じ id は新しい方で置き換え）。各部品に、どのファイル（部品集）から来たかを持たせる
 function selectedExt() {
-  return ext.pack ? ext.pack.parts.filter((p) => ext.selected.includes(p.id)) : [];
+  return ext.parts.filter((p) => ext.selected.includes(p.id));
 }
 function saveExt() {
   try {
-    if (ext.pack) localStorage.setItem(EXT_KEY, JSON.stringify(ext)); else localStorage.removeItem(EXT_KEY);
+    if (ext.parts.length) localStorage.setItem(EXT_KEY, JSON.stringify({ v: 2, parts: ext.parts, selected: ext.selected }));
+    else localStorage.removeItem(EXT_KEY);
     return true;
   } catch (e) { return false; }
 }
+function addParts(pack) {
+  let added = 0, replaced = 0;
+  for (const p of pack.parts) {
+    const np = Object.assign({}, p, { from: { name: pack.name, version: pack.version } });
+    const i = ext.parts.findIndex((x) => x.id === p.id);
+    if (i >= 0) { ext.parts[i] = np; replaced++; } else { ext.parts.push(np); added++; }
+  }
+  return { added, replaced };
+}
+function removePart(id) {
+  ext.parts = ext.parts.filter((p) => p.id !== id);
+  ext.selected = ext.selected.filter((x) => x !== id);
+}
 function renderExt() {
-  $("ext-info").hidden = !ext.pack; $("b-ext-clear").hidden = !ext.pack;
+  const has = ext.parts.length > 0;
+  $("ext-info").hidden = !has; $("b-ext-clear").hidden = !has;
   const list = $("o-ext-list"); list.innerHTML = "";
-  if (!ext.pack) return;
-  $("o-ext-name").textContent = ext.pack.name + "（バージョン " + ext.pack.version + "）・" + ext.pack.parts.length + " 点";
-  for (const p of ext.pack.parts) {
+  if (!has) return;
+  $("o-ext-name").textContent = "読み込んだ部品：" + ext.parts.length + " 点（使う：" + ext.selected.length + " 点）";
+  for (const p of ext.parts) {
+    const item = document.createElement("div"); item.className = "ext-item";
     const lb = document.createElement("label");
     const ip = document.createElement("input"); ip.type = "checkbox"; ip.value = p.id; ip.checked = ext.selected.includes(p.id);
     ip.addEventListener("change", () => {
       ext.selected = Array.from(list.querySelectorAll("input:checked")).map((x) => x.value);
       saveExt(); extChanged();
+      $("o-ext-name").textContent = "読み込んだ部品：" + ext.parts.length + " 点（使う：" + ext.selected.length + " 点）";
     });
     const sp = document.createElement("span");
     const b = document.createElement("b"); b.textContent = p.label;
     const sm = document.createElement("small"); sm.textContent = p.description;
     const id = document.createElement("small"); id.className = "ext-id"; id.textContent = "id: " + p.id;
-    sp.append(b, sm, id); lb.append(ip, sp); list.append(lb);
+    const fr = document.createElement("small"); fr.className = "ext-from"; fr.textContent = "部品集：" + p.from.name + (p.from.version ? "（バージョン " + p.from.version + "）" : "");
+    sp.append(b, sm, id, fr); lb.append(ip, sp);
+    const del = document.createElement("button"); del.type = "button"; del.className = "sub mini ext-del"; del.textContent = "削除";
+    del.setAttribute("aria-label", "「" + p.label + "」を削除");
+    del.addEventListener("click", () => {
+      removePart(p.id); saveExt(); renderExt(); extChanged();
+      $("m-ext").textContent = "「" + p.label + "」を削除しました（残り " + ext.parts.length + " 点）。"; $("m-ext").className = "msg";
+    });
+    item.append(lb, del); list.append(item);
   }
 }
 // プロンプトを作ったあとに選び直したら、作り直しを促す
@@ -511,11 +550,23 @@ function extChanged() {
 function loadExt() {
   try {
     const d = JSON.parse(localStorage.getItem(EXT_KEY) || "null");
-    if (d && d.pack) {
-      const v = validatePack(d.pack);
-      if (v.pack) { ext.pack = v.pack; ext.selected = (Array.isArray(d.selected) ? d.selected : []).filter((id) => v.pack.parts.some((p) => p.id === id)); }
+    if (d && typeof d === "object") {
+      if (Array.isArray(d.parts)) {
+        // 部品を1点ずつ確かめ、おかしいものだけ捨てる
+        for (const p of d.parts) {
+          const w = []; const ok = validateParts([p], w);
+          const f = p && p.from;
+          if (!w.length && ok && ok.length && !ext.parts.some((x) => x.id === ok[0].id))
+            ext.parts.push(Object.assign(ok[0], { from: { name: f && typeof f.name === "string" ? f.name : "（不明）", version: f && typeof f.version === "string" ? f.version : "" } }));
+        }
+      } else if (d.pack) {
+        // 前の版（1ファイルだけ保存）の形
+        const v = validatePack(d.pack);
+        if (v.pack) addParts(v.pack);
+      }
+      ext.selected = (Array.isArray(d.selected) ? d.selected : []).filter((id, i, a) => typeof id === "string" && a.indexOf(id) === i && ext.parts.some((p) => p.id === id));
     }
-  } catch (e) {}
+  } catch (e) { ext = { parts: [], selected: [] }; }
   renderExt();
 }
 
@@ -1244,9 +1295,10 @@ $("f-ext").addEventListener("change", async () => {
   if (v.why.length) return fail(v.why);
   const msgs = { ext: null, tpl: null };
   if (v.parts) {
-    ext = { pack: v.parts, selected: [] };
+    // 前に読み込んだ部品に追加する。同じ id は新しい方で置き換える（使う・使わないの選択はそのまま）
+    const r = addParts(v.parts);
     const saved = saveExt(); renderExt();
-    msgs.ext = ["「" + v.parts.name + "」の拡張部品を読み込みました（" + v.parts.parts.length + " 点）。" + (saved ? "" : NOSAVE), saved];
+    msgs.ext = ["「" + v.parts.name + "」の拡張部品を読み込みました（" + v.parts.parts.length + " 点）。追加 " + r.added + " 点・同じ id の置き換え " + r.replaced + " 点で、読み込んだ部品は全部で " + ext.parts.length + " 点です。" + (saved ? "" : NOSAVE), saved];
     extChanged();
   }
   const tplMsg = [];
@@ -1276,8 +1328,9 @@ $("b-preset-clear").addEventListener("click", () => {
   $("m-tpl").textContent = "テンプレート「" + name + "」の読み込みを解除し、読み込む前の入力に戻しました。"; $("m-tpl").className = "msg";
 });
 $("b-ext-clear").addEventListener("click", () => {
-  ext = { pack: null, selected: [] }; saveExt(); renderExt();
-  $("m-ext").textContent = "拡張部品の読み込みを解除しました。"; $("m-ext").className = "msg";
+  if (!confirm("読み込んだ部品 " + ext.parts.length + " 点を、全部解除します。よろしいですか？（部品ファイルを読み込み直せば戻せます）")) return;
+  ext = { parts: [], selected: [] }; saveExt(); renderExt();
+  $("m-ext").textContent = "拡張部品を全部解除しました。"; $("m-ext").className = "msg";
   extChanged();
 });
 
