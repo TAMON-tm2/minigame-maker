@@ -97,6 +97,7 @@ iframe.play { width: 100%; max-width: 420px; height: 720px; max-height: 80vh; bo
 .ext-id { font-family: ui-monospace, Consolas, monospace; }
 .tpl-form { margin: 12px 0 0; padding: 10px 12px; border: 1px dashed #CDB894; border-radius: 9px; }
 .tpl-form .ext-name { margin-top: 0; }
+.preset-desc { display: block; font-weight: normal; color: #7A6450; }
 .tpl-form textarea.multi { min-height: 120px; }
 textarea.out { min-height: 200px; white-space: pre-wrap; }
 .tpl-form [aria-invalid="true"] { border: 2px solid #C0392B; }
@@ -119,6 +120,16 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
 
   <section class="card" id="sec-input">
     <h2>1. ゲームの内容</h2>
+    <div class="ext" id="tpl-box">
+      <b>テンプレート</b> <small>（有料noteのテンプレートファイル .json を持っている場合。読み込むと下の入力欄にすぐ入ります）</small>
+      <div class="btns">
+        <button type="button" class="sub" id="b-tpl-load">テンプレートを読み込む</button>
+        <button type="button" class="sub" id="b-preset-clear" hidden>読み込みを解除</button>
+      </div>
+      <p class="ext-name" id="o-preset-name" hidden></p>
+      <p class="msg" id="m-tpl" aria-live="polite"></p>
+      <p class="hint">ファイルはこのブラウザの中だけで読み取ります。どこにも送信しません。「読み込みを解除」で、読み込む前の入力に戻せます。拡張部品も入ったファイルなら、部品は下の「拡張部品」に読み込みます。</p>
+    </div>
     <label for="f-title">タイトル <small>（必須。og.png・README・zipのファイル名に使います）</small></label>
     <input type="text" id="f-title" maxlength="60" placeholder="例：わりばし">
     <label for="f-content">ゲームの内容</label>
@@ -220,14 +231,12 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <div class="btns"><button type="button" id="b-zip" disabled>zipをダウンロード</button><span class="msg" id="m-zip"></span></div>
   </section>
 
-  <section class="card" id="sec-tpl">
-    <h2>テンプレート <small>（有料noteのテンプレートファイル .json を持っている場合）</small></h2>
+  <section class="card" id="sec-tpl" hidden>
+    <h2>テンプレート一覧 <small>（複数のテンプレートが入った旧形式のファイル）</small></h2>
     <p class="msg">テンプレートを選んで欄を埋めると、無料チャットに貼るプロンプトを作ります。ゲーム作りとは別に使えます。</p>
     <div class="btns" style="margin-top:0">
-      <button type="button" class="sub" id="b-tpl-load">テンプレートを読み込む</button>
-      <button type="button" class="sub" id="b-tpl-clear" hidden>読み込みを解除</button>
+      <button type="button" class="sub" id="b-tpl-clear" hidden>一覧の読み込みを解除</button>
     </div>
-    <p class="msg" id="m-tpl" aria-live="polite"></p>
     <div id="tpl-info" hidden>
       <p class="ext-name" id="o-tpl-name"></p>
       <p class="hint" style="margin-top:0">使うテンプレートを選んでください。</p>
@@ -244,7 +253,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
         </div>
       </div>
     </div>
-    <p class="hint">テンプレートファイルと入力した内容は、このブラウザの中だけで扱います。どこにも送信しません。読み込んだテンプレートはこのブラウザに保存され、次に開いたときも使えます。拡張部品とテンプレートが1つにまとまったファイルは、どちらのボタンから読み込んでも両方入ります。</p>
+    <p class="hint">テンプレートファイルと入力した内容は、このブラウザの中だけで扱います。どこにも送信しません。読み込んだテンプレートはこのブラウザに保存され、次に開いたときも使えます。</p>
   </section>
 
   <footer>入力した内容はこのブラウザ（localStorage）にだけ保存されます。</footer>
@@ -374,13 +383,46 @@ function validateFile(obj) {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return { why: ["中身が { } で囲まれた JSON のオブジェクトになっていません。"] };
   if (typeof obj.name !== "string" || !obj.name.trim()) why.push("name（名前）がありません。");
   if (!(typeof obj.version === "string" && obj.version.trim()) && typeof obj.version !== "number") why.push("version（バージョン）がありません。");
-  const hasP = obj.parts !== undefined, hasT = obj.templates !== undefined;
-  if (!hasP && !hasT) { why.push("parts（拡張部品の一覧）も templates（テンプレートの一覧）もありません。"); return { why: why }; }
+  const hasP = obj.parts !== undefined, hasT = obj.templates !== undefined, hasOne = obj.template !== undefined;
+  if (!hasP && !hasT && !hasOne) { why.push("parts（拡張部品の一覧）も template（テンプレート）もありません。"); return { why: why }; }
   const p = hasP ? validateParts(obj.parts, why) : null;
   const t = hasT ? validateTemplates(obj.templates, why) : null;
+  const one = hasOne ? validatePreset(obj.template, why) : null;
   if (why.length) return { why: why };
   const head = { name: obj.name.trim(), version: String(obj.version).trim() };
-  return { why: [], parts: p && Object.assign({ parts: p }, head), templates: t && Object.assign({ templates: t }, head) };
+  return { why: [], parts: p && Object.assign({ parts: p }, head), templates: t && Object.assign({ templates: t }, head), preset: one && Object.assign({ template: one }, head) };
+}
+// 1アプリ1ファイルのテンプレート：preset の値を 1. の入力欄に入れる
+const PRESET_KEYS = { title: "タイトル", content: "ゲームの内容", diagnosisCount: "診断・評価の種類数", operation: "操作", mood: "見た目の雰囲気", hashtag: "ハッシュタグ" };
+function validatePreset(t, why) {
+  const at = "template：";
+  if (!t || typeof t !== "object" || Array.isArray(t)) { why.push(at + "オブジェクトになっていません。"); return null; }
+  const miss = ["id", "label"].filter((k) => typeof t[k] !== "string" || !t[k].trim());
+  if (t.description !== undefined && typeof t.description !== "string") miss.push("description");
+  if (miss.length) { why.push(at + miss.join("・") + " がないか、文字列ではありません。"); return null; }
+  const ps = t.preset;
+  if (!ps || typeof ps !== "object" || Array.isArray(ps)) { why.push(at + "preset（入力欄に入れる値）がないか、オブジェクトになっていません。"); return null; }
+  const known = Object.keys(PRESET_KEYS).filter((k) => ps[k] !== undefined && ps[k] !== null);
+  if (!known.length) { why.push(at + "preset に入れる値がありません（" + Object.keys(PRESET_KEYS).join("・") + " のどれか）。"); return null; }
+  const out = {};
+  for (const k of known) {
+    const v = ps[k], name = "preset." + k + "（" + PRESET_KEYS[k] + "）";
+    if (k === "diagnosisCount") {
+      const n = typeof v === "number" ? v : (typeof v === "string" && v.trim() ? Number(v) : NaN);
+      if (!Number.isInteger(n) || n < 2 || n > 12) why.push(at + name + " は 2〜12 の整数にしてください（今は " + JSON.stringify(v) + "）。");
+      else out[k] = n;
+    } else if (typeof v !== "string") why.push(at + name + " が文字列ではありません。");
+    else if (k === "operation") {
+      const op = (v === "タップ") ? "クリック" : v.trim();
+      if (!Object.prototype.hasOwnProperty.call(OPS, op)) why.push(at + name + "「" + v + "」は使えません（" + Object.keys(OPS).join("・") + " のどれか）。");
+      else out[k] = op;
+    } else if (k === "mood") {
+      if (!Object.prototype.hasOwnProperty.call(MOODS, v.trim())) why.push(at + name + "「" + v + "」は使えません（" + Object.keys(MOODS).join("・") + " のどれか）。");
+      else out[k] = v.trim();
+    } else if (k === "title" && v.trim().length > 60) why.push(at + name + " は60文字までにしてください（今は " + v.trim().length + " 文字）。");
+    else out[k] = v.trim();
+  }
+  return { id: t.id.trim(), label: t.label.trim(), description: (t.description || "").trim(), preset: out };
 }
 function validatePack(obj) { const v = validateFile(obj); return v.parts ? { why: [], pack: v.parts } : { why: v.why.length ? v.why : ["parts がありません。"] }; }
 function validateParts(list, why) {
@@ -494,7 +536,7 @@ function saveTplValues() {
   try { if (tpl.pack) localStorage.setItem(TPL_VAL_KEY, JSON.stringify(tplValues)); else localStorage.removeItem(TPL_VAL_KEY); } catch (e) {}
 }
 function renderTpl() {
-  $("tpl-info").hidden = !tpl.pack; $("b-tpl-clear").hidden = !tpl.pack;
+  $("sec-tpl").hidden = !tpl.pack; $("tpl-info").hidden = !tpl.pack; $("b-tpl-clear").hidden = !tpl.pack;
   const list = $("o-tpl-list"); list.innerHTML = "";
   if (tpl.pack) {
     $("o-tpl-name").textContent = tpl.pack.name + "（バージョン " + tpl.pack.version + "）・" + tpl.pack.templates.length + " 点";
@@ -552,6 +594,56 @@ function loadTpl() {
     }
   } catch (e) {}
   renderTpl();
+}
+
+// ===== 1アプリ1ファイルのテンプレート（プリセット） =====
+// 読み込むと preset を 1. の入力欄に入れる。「読み込みを解除」で、最初に読み込む前の入力に戻す
+const PRESET_STORE = "minigame-maker:preset"; // { name, version, label, description, before: { title, content, kinds, tag, op, mood } }
+let preset = null;
+function inputSnapshot() {
+  return { title: $("f-title").value, content: $("f-content").value, kinds: $("f-kinds").value, tag: $("f-tag").value,
+    op: (document.querySelector('input[name="op"]:checked') || {}).value || OP_DEFAULT, mood: (document.querySelector('input[name="mood"]:checked') || {}).value || MOOD_DEFAULT };
+}
+function setInputs(v) {
+  if (v.title !== undefined) $("f-title").value = v.title;
+  if (v.content !== undefined) $("f-content").value = v.content;
+  if (v.kinds !== undefined) $("f-kinds").value = v.kinds;
+  if (v.tag !== undefined) $("f-tag").value = v.tag;
+  if (v.op !== undefined) { const r = document.querySelector('input[name="op"][value="' + v.op + '"]'); if (r) r.checked = true; }
+  if (v.mood !== undefined) { const r = document.querySelector('input[name="mood"][value="' + v.mood + '"]'); if (r) r.checked = true; }
+  showKindsError(); save();
+}
+function savePreset() {
+  try { if (preset) localStorage.setItem(PRESET_STORE, JSON.stringify(preset)); else localStorage.removeItem(PRESET_STORE); return true; } catch (e) { return false; }
+}
+function renderPreset() {
+  $("b-preset-clear").hidden = !preset; $("o-preset-name").hidden = !preset;
+  const el = $("o-preset-name"); el.textContent = "";
+  if (!preset) return;
+  el.append("読み込み中のテンプレート：「" + preset.name + "」（バージョン " + preset.version + "）");
+  if (preset.description) { const d = document.createElement("small"); d.className = "preset-desc"; d.textContent = preset.description; el.append(d); }
+}
+function applyPreset(pk) {
+  const p = pk.template.preset;
+  // 2つ目を読み込んだときも、戻す先は最初に読み込む前の入力のまま
+  const before = preset ? preset.before : inputSnapshot();
+  setInputs({ title: p.title, content: p.content, kinds: p.diagnosisCount !== undefined ? String(p.diagnosisCount) : undefined, tag: p.hashtag, op: p.operation, mood: p.mood });
+  preset = { name: pk.name, version: pk.version, label: pk.template.label, description: pk.template.description, before: before };
+  const saved = savePreset(); renderPreset();
+  return saved;
+}
+function loadPreset() {
+  try {
+    const d = JSON.parse(localStorage.getItem(PRESET_STORE) || "null");
+    const b = d && d.before;
+    if (d && typeof d === "object" && typeof d.name === "string" && b && typeof b === "object" && !Array.isArray(b)) {
+      const s = (x) => (typeof x === "string" ? x : "");
+      preset = { name: d.name, version: s(d.version), label: s(d.label), description: s(d.description),
+        before: { title: s(b.title), content: s(b.content), kinds: s(b.kinds) || "8", tag: s(b.tag),
+          op: Object.prototype.hasOwnProperty.call(OPS, b.op) ? b.op : OP_DEFAULT, mood: Object.prototype.hasOwnProperty.call(MOODS, b.mood) ? b.mood : MOOD_DEFAULT } };
+    }
+  } catch (e) {}
+  renderPreset();
 }
 // 種類数は 2〜12 の整数だけ通す（0 や 100、空欄でプロンプトが壊れないように）
 function kindsError() {
@@ -1157,16 +1249,31 @@ $("f-ext").addEventListener("change", async () => {
     msgs.ext = ["「" + v.parts.name + "」の拡張部品を読み込みました（" + v.parts.parts.length + " 点）。" + (saved ? "" : NOSAVE), saved];
     extChanged();
   }
-  if (v.templates) {
-    tpl = { pack: v.templates, selected: "" };
-    const saved = saveTpl(); saveTplValues(); renderTpl();
-    msgs.tpl = ["「" + v.templates.name + "」のテンプレートを読み込みました（" + v.templates.templates.length + " 点）。" + (saved ? "" : NOSAVE), saved];
+  const tplMsg = [];
+  let tplSaved = true;
+  if (v.preset) {
+    tplSaved = applyPreset(v.preset) && tplSaved;
+    tplMsg.push("テンプレート「" + v.preset.name + "」を読み込み、入力欄に入れました。内容を確かめて「プロンプトを作る」を押してください。");
   }
-  const put = (el, mm) => { el.textContent = mm[0]; el.className = mm[1] ? "msg ok" : "msg err"; };
+  if (v.templates) {
+    // 旧形式（templates 配列・複数入り）は、ページ下の「テンプレート一覧」に出す
+    tpl = { pack: v.templates, selected: "" };
+    tplSaved = saveTpl() && tplSaved; saveTplValues(); renderTpl();
+    tplMsg.push("「" + v.templates.name + "」の複数入りテンプレート（" + v.templates.templates.length + " 点）を、ページ下の「テンプレート一覧」に読み込みました。");
+  }
+  if (tplMsg.length) msgs.tpl = [tplMsg.join("\n") + (tplSaved ? "" : "\n" + NOSAVE), tplSaved];
+  const put = (el, mm) => { el.textContent = mm[0]; el.className = (mm[1] ? "msg ok" : "msg err") + " pre"; };
   const mine = msgs[from], theirs = msgs[from === "tpl" ? "ext" : "tpl"];
   if (mine) put(m, mine);
-  else { m.textContent = from === "tpl" ? "このファイルにはテンプレートが入っていません（templates がありません）。入っていた拡張部品は、1. の「拡張部品」に読み込みました。" : "このファイルには拡張部品が入っていません（parts がありません）。入っていたテンプレートは、下の「テンプレート」に読み込みました。"; m.className = "msg"; }
+  else { m.textContent = from === "tpl" ? "このファイルにはテンプレートが入っていません（template がありません）。入っていた拡張部品は、下の「拡張部品」に読み込みました。" : "このファイルには拡張部品が入っていません（parts がありません）。入っていたテンプレートは、上の「テンプレート」で読み込みました。"; m.className = "msg"; }
   if (theirs) put(other, theirs);
+});
+$("b-preset-clear").addEventListener("click", () => {
+  if (!preset) return;
+  const name = preset.name;
+  setInputs(preset.before);
+  preset = null; savePreset(); renderPreset();
+  $("m-tpl").textContent = "テンプレート「" + name + "」の読み込みを解除し、読み込む前の入力に戻しました。"; $("m-tpl").className = "msg";
 });
 $("b-ext-clear").addEventListener("click", () => {
   ext = { pack: null, selected: [] }; saveExt(); renderExt();
@@ -1178,7 +1285,8 @@ $("b-ext-clear").addEventListener("click", () => {
 $("b-tpl-clear").addEventListener("click", () => {
   tpl = { pack: null, selected: "" }; tplValues = {};
   saveTpl(); saveTplValues(); renderTpl();
-  $("m-tpl").textContent = "テンプレートの読み込みを解除しました（入力した内容も消しました）。"; $("m-tpl").className = "msg";
+  $("m-tpl").textContent = "テンプレート一覧の読み込みを解除しました（一覧で入力した内容も消しました）。"; $("m-tpl").className = "msg";
+  $("tpl-box").scrollIntoView({ behavior: "smooth", block: "center" });
 });
 $("b-tpl-make").addEventListener("click", () => {
   const t = curTpl(); if (!t) return;
@@ -1254,6 +1362,7 @@ const MOOD_KEYS = { "明るくシンプル": "plain", "ポップでカラフル"
 load();
 loadExt();
 loadTpl();
+loadPreset();
 showKindsError();
 setStep(1);
 if (state.prompted && $("f-title").value.trim()) {
