@@ -90,6 +90,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
         <label for="f-kinds">診断・評価の種類数</label>
         <input type="number" id="f-kinds" min="2" max="12" value="8" aria-describedby="h-kinds">
         <p class="hint" id="h-kinds">結果画面に出る診断の種類の数です。例えば8と入れると、スコア帯ごとに8種類の診断文が作られます。多すぎると生成が長くなり、少なすぎると結果が単調になります。8前後が目安です</p>
+        <p class="msg err" id="m-kinds" aria-live="polite"></p>
       </div>
       <div>
         <label for="f-tag">ハッシュタグ</label>
@@ -178,6 +179,7 @@ const PROMPT_TEMPLATE = `あなたはブラウザで動くミニゲームを作�
 - 個人情報、APIキー、外部への送信コードを入れない
 - 日本語で表示する
 - 見た目の雰囲気：{{雰囲気}}
+- URLはMarkdownリンク形式にせず、URLだけを書いてください
 
 作るゲーム：
 - タイトル：{{タイトル}}
@@ -208,23 +210,26 @@ const README_TEMPLATE = `# {{タイトル}}
 3. 公開URLが {{公開先URL}} と違う場合は、index.html の og:image とシェア文のURLを合わせる`;
 
 // 操作（3種類）：プロンプトに入れる指示と、スタート画面・README に出す説明
+// 適宜判断のときは、スタート画面の遊び方に生成AIが選んだ操作を書き込む（書き込み忘れはチェック4で落とす）
+const HOWTO_SLOT = "【ここを選んだ操作の説明に書き換える】";
 const OPS = {
   "クリック": { rule: "操作はクリック（スマホのタップ含む）だけに絞る", howto: "クリック（スマホはタップ）" },
   "ドラッグ": { rule: "操作はドラッグだけに絞る", howto: "ドラッグ（指やマウスでなぞる）" },
-  "適宜判断": { rule: "操作はゲームの内容に合わせて1つに絞る", howto: "ゲームの内容に合わせた1つの操作（ゲーム画面の説明を見てください）" },
+  "適宜判断": { rule: "操作はゲームの内容に合わせて1つに絞る。選んだ操作はスタート画面の遊び方に書く", howto: "ゲームの内容に合わせた1つの操作（スタート画面の遊び方を見てください）",
+    startHowto: HOWTO_SLOT },
 };
 // 見た目の雰囲気（選択式）：プロンプトに入れる具体的な指示と、部品・og.png の色
 const MOODS = {
   "明るくシンプル": { rule: "背景は明るい色、文字は濃い色、装飾は少なくシンプルに",
     bg: "#FFFFFF", text: "#222222", sub: "#5A5A5A", accent: "#2F6FEB", accentText: "#FFFFFF", soft: "#E8EEF9", xbg: "#111111", xtext: "#FFFFFF" },
-  "ポップでカラフル": { rule: "背景は明るいクリーム色、ボタンや的は赤・黄・青・緑のはっきりした色を使い、丸みのある形でにぎやかに",
-    bg: "#FFF6D6", text: "#2B2B2B", sub: "#5A5040", accent: "#FF4F81", accentText: "#FFFFFF", soft: "#FFE08A", xbg: "#111111", xtext: "#FFFFFF" },
-  "和風": { rule: "背景は生成り色や木の色、差し色は朱色・藍色・墨色にして、落ち着いた和の雰囲気に",
-    bg: "#FFF8EC", text: "#3E2A1E", sub: "#6B5440", accent: "#C8442B", accentText: "#FFFFFF", soft: "#F1E4CC", xbg: "#111111", xtext: "#FFFFFF" },
-  "近未来的（ネオン）": { rule: "背景は黒に近い紺、線や文字は水色・ピンク・黄緑の光る色にし、text-shadow や box-shadow で発光させる",
-    bg: "#0B0F2A", text: "#E8F7FF", sub: "#9FB3D9", accent: "#00D5FF", accentText: "#0B0F2A", soft: "#1C2457", xbg: "#FFFFFF", xtext: "#0B0F2A" },
-  "落ち着いたダーク": { rule: "背景は暗い灰色、文字は明るい灰色、差し色は1色だけにして、目にやさしく落ち着いた雰囲気に",
-    bg: "#1F2226", text: "#E3E3E3", sub: "#A9A9A9", accent: "#E0A030", accentText: "#1F2226", soft: "#2E3238", xbg: "#FFFFFF", xtext: "#1F2226" },
+  "ポップでカラフル": { rule: "明るい原色を複数使い、ボタンや見出しは丸みのある太い文字で楽しく",
+    bg: "#FFF6D6", text: "#2B2B2B", sub: "#5A5040", accent: "#FF3B5C", accentText: "#FFFFFF", soft: "#FFD23F", xbg: "#1E5EFF", xtext: "#FFFFFF" },
+  "和風": { rule: "生成り色の背景に墨色の文字、朱色を差し色にして、余白を広くとる",
+    bg: "#F7F1E3", text: "#2B2B2B", sub: "#5E574C", accent: "#D3381C", accentText: "#FFFFFF", soft: "#ECE2CC", xbg: "#2B2B2B", xtext: "#FFFFFF" },
+  "近未来的（ネオン）": { rule: "暗い背景に青と紫のネオン色の文字と枠線、発光したような見た目に",
+    bg: "#0B0F2A", text: "#E8F7FF", sub: "#B9A8FF", accent: "#2FB8FF", accentText: "#0B0F2A", soft: "#2A1B5C", xbg: "#B36BFF", xtext: "#0B0F2A" },
+  "落ち着いたダーク": { rule: "暗い灰色の背景に白い文字、差し色は1色だけにして落ち着いた見た目に",
+    bg: "#2A2D31", text: "#FFFFFF", sub: "#C4C4C4", accent: "#E0A030", accentText: "#2A2D31", soft: "#363A3F", xbg: "#FFFFFF", xtext: "#2A2D31" },
 };
 const MOOD_DEFAULT = "明るくシンプル";
 
@@ -253,12 +258,27 @@ function readInput() {
   return {
     title: $("f-title").value.trim(),
     content: $("f-content").value.trim(),
-    kinds: Math.max(2, Math.min(12, parseInt($("f-kinds").value, 10) || 5)),
+    kinds: Math.max(2, Math.min(12, parseInt($("f-kinds").value, 10) || 8)),
     tag: normTag($("f-tag").value),
     url: normUrl($("f-url").value),
     op: op,
     mood: (document.querySelector('input[name="mood"]:checked') || {}).value || MOOD_DEFAULT,
   };
+}
+// 種類数は 2〜12 の整数だけ通す（0 や 100、空欄でプロンプトが壊れないように）
+function kindsError() {
+  const el = $("f-kinds"); const v = el.value.trim();
+  if (el.validity && el.validity.badInput) return "診断・評価の種類数は数字で入れてください（2〜12）";
+  if (!v) return "診断・評価の種類数が空欄です。2〜12の数を入れてください（目安は8）";
+  const n = Number(v);
+  if (!Number.isInteger(n)) return "診断・評価の種類数は整数で入れてください（2〜12）";
+  if (n < 2 || n > 12) return "診断・評価の種類数は2〜12にしてください（今は " + n + "）";
+  return "";
+}
+function showKindsError() {
+  const err = kindsError();
+  $("m-kinds").textContent = err; $("f-kinds").setAttribute("aria-invalid", err ? "true" : "false");
+  return err;
 }
 const fill = (tpl, map) => tpl.replace(/\{\{([^{}]+)\}\}/g, (m, k) => (k in map ? String(map[k]) : m));
 const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -269,7 +289,7 @@ function partsCode(inp) {
   const desc = inp.content.length > 110 ? inp.content.slice(0, 110) + "…" : inp.content;
   return fill(PARTS, {
     TITLE: escAttr(inp.title), DESC: escAttr(desc), URL: escAttr(inp.url),
-    HOWTO: escAttr("操作：" + OPS[inp.op].howto + "\nスタートを押すと始まります。"),
+    HOWTO: escAttr("操作：" + (OPS[inp.op].startHowto || OPS[inp.op].howto) + "\nスタートを押すと始まります。"),
     BG: m.bg, TEXT: m.text, SUB: m.sub, ACCENT: m.accent, ACCENT_TEXT: m.accentText, XBG: m.xbg, XTEXT: m.xtext,
     TITLE_JS: jsStr(inp.title), URL_JS: jsStr(inp.url), TAG_JS: jsStr(inp.tag),
   });
@@ -300,9 +320,10 @@ function load() {
   if (!d) return;
   $("f-title").value = d.title || ""; $("f-content").value = d.content || ""; $("f-kinds").value = d.kinds || 8;
   $("f-tag").value = d.tag || ""; $("f-url").value = d.url || "";
-  const mo = document.querySelector('input[name="mood"][value="' + (MOODS[d.mood] ? d.mood : MOOD_DEFAULT) + '"]'); if (mo) mo.checked = true;
+  const mo = document.querySelector('input[name="mood"][value="' + (typeof d.mood === "string" && Object.prototype.hasOwnProperty.call(MOODS, d.mood) ? d.mood : MOOD_DEFAULT) + '"]'); if (mo) mo.checked = true;
   $("f-html").value = d.html || "";
-  const op = d.op === "タップ" ? "クリック" : d.op; // 前の版の「タップ」はクリックにまとめた
+  // 前の版の「タップ」「クリック」はクリックにまとめた。知らない値は初期値（クリック）のまま
+  const op = (d.op === "タップ" || d.op === "クリック") ? "クリック" : (typeof d.op === "string" && Object.prototype.hasOwnProperty.call(OPS, d.op) ? d.op : "クリック");
   const r = document.querySelector('input[name="op"][value="' + op + '"]'); if (r) r.checked = true;
   if (d.state) state = Object.assign(state, d.state);
 }
@@ -398,6 +419,8 @@ function check4(html) {
   for (const p of ["og:title", "og:image"]) {
     if (!new RegExp("<meta\\b[^>]*\\bproperty\\s*=\\s*[\"']?" + p + "[\"'\\s>]", "i").test(html)) why.push("<meta property=\"" + p + "\"> がありません。");
   }
+  const slot = html.indexOf(HOWTO_SLOT);
+  if (slot >= 0) why.push(lineOf(html, slot) + "行目：スタート画面の遊び方が「" + HOWTO_SLOT + "」のままです。選んだ操作の説明（例：操作：ドラッグで線を引く）に書き換えてください。");
   return why;
 }
 
@@ -436,21 +459,26 @@ function check6(html) {
   return why.slice(0, 8);
 }
 
-function check9(html, inp) {
-  const why = [];
-  // 公開先URLが空のときは og:url が空・og:image が og.png でもよい（Markdown 形式などだけ落とす）
-  const okUrl = (v) => /^https?:\/\/[^\s\[\]()<>"'`]+$/.test(v) || (!inp.url && /^[^\s\[\]()<>"'`]*$/.test(v));
-  const reMeta = /<meta\b[^>]*>/gi; let m;
-  while ((m = reMeta.exec(html))) {
-    const tag = m[0];
-    const prop = (/\b(?:property|name)\s*=\s*["']?(og:url|og:image|twitter:image)["'\s>]/i.exec(tag) || [])[1];
-    if (!prop) continue;
-    const v = ((/\bcontent\s*=\s*"([^"]*)"/i.exec(tag) || /\bcontent\s*=\s*'([^']*)'/i.exec(tag) || [])[1] || "").trim();
-    if (!okUrl(v)) why.push(lineOf(html, m.index) + "行目：" + prop + " が URL だけになっていません" + (/\[[^\]]*\]\(/.test(v) ? "（Markdownリンク形式 [表示](URL) です。URL だけにしてください）" : "") + "：" + snippet(v || "（空）"));
-  }
-  const cfg = /\bMG_CONFIG\s*=\s*\{[\s\S]*?\burl\s*:\s*(["'])([^"']*)\1/.exec(html);
-  if (cfg && cfg[2] && !okUrl(cfg[2].trim())) why.push(lineOf(html, cfg.index) + "行目：MG_CONFIG の url（シェア文のURL）が URL だけになっていません：" + snippet(cfg[2]));
-  return why;
+// ===== Markdownリンク形式のURL =====
+// 無料チャットが URL を [https://…](https://…) に書き換えて返すことがある。
+// 表示文字と URL が同じものだけ、HTML 全体で URL だけに直す（[こちら](https://…) のような普通のリンク文は直さず、チェック9で落とす）
+const RE_MD = /\[([^\]\n]*)\]\(\s*(https?:\/\/[^\s)]*)\s*\)/g;
+const RE_MD_ENC = /%5B((?:(?!%5D)[^\s"'<>&])*)%5D(?:%28|\()(https?%3A%2F%2F(?:(?!%29)[^\s"'<>&)])*)(?:%29|\))/gi; // URL エンコードされた形（シェアボタンの intent URL の中など）
+function decodeSafe(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+function fixMdUrls(html) {
+  let count = 0;
+  const out = html
+    .replace(RE_MD, (m, text, url) => (text.trim() === url ? (count++, url) : m))
+    .replace(RE_MD_ENC, (m, text, url) => (decodeSafe(text).trim() === decodeSafe(url) ? (count++, url) : m));
+  return { html: out, count: count };
+}
+function check9(html) {
+  const why = []; let m;
+  const re = new RegExp(RE_MD.source, "g");
+  while ((m = re.exec(html))) why.push(lineOf(html, m.index) + "行目：Markdownリンク形式「" + snippet(m[0]) + "」が残っています。[表示](URL) の形にせず、URL だけを書いてください。");
+  const re2 = new RegExp(RE_MD_ENC.source, "gi");
+  while ((m = re2.exec(html))) why.push(lineOf(html, m.index) + "行目：URLエンコードされたMarkdownリンク形式「" + snippet(decodeSafe(m[0])) + "」が残っています。URL だけにしてください。");
+  return why.slice(0, 8);
 }
 
 // ===== og.png（canvas で作る） =====
@@ -591,6 +619,8 @@ $("b-prompt").addEventListener("click", () => {
   const inp = readInput();
   const m = $("m-input");
   if (!inp.title) { m.textContent = "タイトルを入れてください（必須）"; m.className = "msg err"; $("f-title").focus(); return; }
+  const ke = showKindsError();
+  if (ke) { m.textContent = ke + "。直してから「プロンプトを作る」を押してください。"; m.className = "msg err"; $("f-kinds").focus(); return; }
   m.textContent = inp.url ? "" : "公開先URLが空です。og:image とシェアのURLが入らないので、分かっていれば入れてください。";
   m.className = inp.url ? "msg" : "msg err";
   $("o-prompt").value = makePrompt(inp);
@@ -609,7 +639,7 @@ $("b-paste").addEventListener("click", async () => {
   catch (e) { $("m-extract").textContent = "クリップボードを読めない環境です。欄に直接貼ってください。"; $("m-extract").className = "msg err"; }
 });
 
-const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "og:url・og:image が URL だけの形"];
+const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない"];
 const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8]; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
 
 $("b-check").addEventListener("click", async () => {
@@ -623,14 +653,21 @@ $("b-check").addEventListener("click", async () => {
   if (ex.truncated) { me.textContent = "</html> がありません。途中で切れているようです（生成が長さ制限で切れた可能性）。チャットに「続きを出して」と頼むか、書き直しを頼んでください。"; me.className = "msg err"; }
   else if (ex.trimmed) { me.textContent = "説明文や ``` を取り除いて、<!DOCTYPE から </html> までを切り出しました。"; me.className = "msg ok"; }
   else { me.textContent = "チェックしました"; me.className = "msg"; }
-  const html = ex.html;
+  // Markdownリンク形式の URL（表示文字＝URL）を URL だけに直す。試遊と zip にはこの直したあとの HTML を使う
+  const fixed = fixMdUrls(ex.html);
+  const html = fixed.html;
+  if (fixed.count) {
+    const fm = document.createElement("span"); fm.className = "md-fixed";
+    fm.textContent = "Markdown形式のURLを" + fixed.count + "件直しました（試遊とzipには直したあとのHTMLを使います）";
+    me.append(document.createElement("br"), fm);
+  }
 
   // 書き直し回数：落ちたあとに別のHTMLを貼ってチェックしたら 1 回
   if (state.lastFailed && state.lastHtml && html !== state.lastHtml) state.rewrites = Math.min(MAX_REWRITES, state.rewrites + 1);
 
   const og = await makeOg(inp);
   const readme = makeReadme(inp);
-  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html, inp)];
+  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html)];
   const list = $("o-checks"); list.innerHTML = "";
   res.forEach((why, i) => {
     const li = document.createElement("li"); li.className = why.length ? "fail" : "pass";
@@ -692,6 +729,7 @@ $("b-zip").addEventListener("click", async () => {
 
 for (const el of document.querySelectorAll("#sec-input input, #sec-input textarea, #f-html")) el.addEventListener("input", save);
 for (const el of document.querySelectorAll('input[name="op"], input[name="mood"]')) el.addEventListener("change", save);
+$("f-kinds").addEventListener("input", showKindsError);
 
 (function buildMoods() {
   const box = $("f-mood");
@@ -708,6 +746,7 @@ for (const el of document.querySelectorAll('input[name="op"], input[name="mood"]
   }
 })();
 load();
+showKindsError();
 setStep(1);
 if (state.prompted && $("f-title").value.trim()) {
   $("o-prompt").value = makePrompt(readInput());
