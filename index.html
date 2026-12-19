@@ -149,6 +149,9 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <input type="text" id="f-title" maxlength="60" placeholder="例：わりばし">
     <label for="f-content">ゲームの内容</label>
     <textarea id="f-content" placeholder="例：割り箸の割れ目を上から下へ指でなぞって割る。木目で割れ目が横へずれるので、逆へ寄せてまっすぐ割るほど高得点。"></textarea>
+    <label for="f-desc">説明文（シェア時のカードに出る短い文） <small>（1行、60字以内が目安。空欄なら内容の最初の1文を使います）</small></label>
+    <input type="text" id="f-desc" aria-describedby="m-desc">
+    <p class="hint" id="m-desc" aria-live="polite"></p>
     <div class="row">
       <div>
         <label for="f-kinds">診断・評価の種類数</label>
@@ -346,11 +349,28 @@ function normUrl(u) {
 function normTag(t) {
   return (t || "").trim().split(/[\s　]+/).filter(Boolean).map((x) => (x[0] === "#" || x[0] === "＃") ? "#" + x.slice(1) : "#" + x).join(" ");
 }
+// 1行にする（改行・タブを空白に、続く空白を1つに）
+const oneLine = (s) => String(s || "").replace(/\s+/g, " ").trim();
+// 内容欄の最初の1文（句点まで、最大60字）。説明文が空のときに使う
+function firstSentence(content) {
+  const t = oneLine(content); const i = t.indexOf("。");
+  return Array.from(i >= 0 ? t.slice(0, i + 1) : t).slice(0, DESC_MAX).join("");
+}
+const DESC_MAX = 60;
+function descOf(desc, content) { return oneLine(desc) || firstSentence(content); }
+function showDesc() {
+  const el = $("f-desc"), auto = firstSentence($("f-content").value);
+  el.placeholder = auto ? "空欄なら：" + auto : "例：割り箸をまっすぐ割れるか試すミニゲーム";
+  const n = Array.from(oneLine(el.value)).length;
+  $("m-desc").textContent = n > DESC_MAX ? "今は " + n + " 字です。60字以内が目安です（シェアのカードで省かれることがあります）。" : "";
+  $("m-desc").className = n > DESC_MAX ? "hint err" : "hint";
+}
 function readInput() {
   const op = (document.querySelector('input[name="op"]:checked') || {}).value || OP_DEFAULT;
   return {
-    title: $("f-title").value.trim(),
+    title: oneLine($("f-title").value),
     content: $("f-content").value.trim(),
+    desc: descOf($("f-desc").value, $("f-content").value),
     kinds: Math.max(2, Math.min(12, parseInt($("f-kinds").value, 10) || 8)),
     tag: normTag($("f-tag").value),
     url: normUrl($("f-url").value),
@@ -383,7 +403,7 @@ function validateFile(obj) {
   return { why: [], parts: p && Object.assign({ parts: p }, head), templates: t && Object.assign({ templates: t }, head), preset: one && Object.assign({ template: one }, head) };
 }
 // 1アプリ1ファイルのテンプレート：preset の値を 1. の入力欄に入れる
-const PRESET_KEYS = { title: "タイトル", content: "ゲームの内容", diagnosisCount: "診断・評価の種類数", operation: "操作", mood: "見た目の雰囲気", hashtag: "ハッシュタグ" };
+const PRESET_KEYS = { title: "タイトル", content: "ゲームの内容", description: "説明文", diagnosisCount: "診断・評価の種類数", operation: "操作", mood: "見た目の雰囲気", hashtag: "ハッシュタグ" };
 const OLD_FORMAT = "fields と prompt で作る旧形式のテンプレートです。このアプリでは、入力欄に入れる preset 形式のテンプレートだけを読み込みます（旧形式は使えません）。";
 function validatePreset(t, why, at) {
   at = at || "template：";
@@ -411,6 +431,10 @@ function validatePreset(t, why, at) {
     } else if (k === "mood") {
       if (!Object.prototype.hasOwnProperty.call(MOODS, v.trim())) why.push(at + name + "「" + v + "」は使えません（" + Object.keys(MOODS).join("・") + " のどれか）。");
       else out[k] = v.trim();
+    } else if (k === "description") {
+      const d = oneLine(v);
+      if (Array.from(d).length > 100) why.push(at + name + " は100字までにしてください（今は " + Array.from(d).length + " 字）。");
+      else out[k] = d;
     } else if (k === "title" && v.trim().length > 60) why.push(at + name + " は60文字までにしてください（今は " + v.trim().length + " 文字）。");
     else out[k] = v.trim();
   }
@@ -539,27 +563,28 @@ function loadExt() {
 const PRESET_STORE = "minigame-maker:preset";           // { name, version, id, label, description, changed: [欄], before: {入力} }
 const PRESET_PACK_STORE = "minigame-maker:preset-pack"; // { pack: { name, version, templates }, selected }
 const OLD_TPL_KEYS = ["minigame-maker:tpl", "minigame-maker:tpl-values"]; // 前の版（fields/prompt 形式）の保存。もう使わないので消す
-const INPUT_KEYS = ["title", "content", "kinds", "tag", "op", "mood"];
-const INPUT_NAMES = { title: "タイトル", content: "ゲームの内容", kinds: "診断・評価の種類数", tag: "ハッシュタグ", op: "操作", mood: "見た目の雰囲気" };
+const INPUT_KEYS = ["title", "content", "desc", "kinds", "tag", "op", "mood"];
+const INPUT_NAMES = { title: "タイトル", content: "ゲームの内容", desc: "説明文", kinds: "診断・評価の種類数", tag: "ハッシュタグ", op: "操作", mood: "見た目の雰囲気" };
 let preset = null;
 let presetPack = null;
 function inputSnapshot() {
-  return { title: $("f-title").value, content: $("f-content").value, kinds: $("f-kinds").value, tag: $("f-tag").value,
+  return { title: $("f-title").value, content: $("f-content").value, desc: $("f-desc").value, kinds: $("f-kinds").value, tag: $("f-tag").value,
     op: (document.querySelector('input[name="op"]:checked') || {}).value || OP_DEFAULT, mood: (document.querySelector('input[name="mood"]:checked') || {}).value || MOOD_DEFAULT };
 }
 function setInputs(v) {
   if (v.title !== undefined) $("f-title").value = v.title;
   if (v.content !== undefined) $("f-content").value = v.content;
+  if (v.desc !== undefined) $("f-desc").value = v.desc;
   if (v.kinds !== undefined) $("f-kinds").value = v.kinds;
   if (v.tag !== undefined) $("f-tag").value = v.tag;
   if (v.op !== undefined) { const r = document.querySelector('input[name="op"][value="' + v.op + '"]'); if (r) r.checked = true; }
   if (v.mood !== undefined) { const r = document.querySelector('input[name="mood"][value="' + v.mood + '"]'); if (r) r.checked = true; }
-  showKindsError(); save();
+  showKindsError(); showDesc(); save();
 }
 function inputLabel(k) {
   if (k === "op") return $("f-op").previousElementSibling;
   if (k === "mood") return $("f-mood").previousElementSibling;
-  return document.querySelector('label[for="' + { title: "f-title", content: "f-content", kinds: "f-kinds", tag: "f-tag" }[k] + '"]');
+  return document.querySelector('label[for="' + { title: "f-title", content: "f-content", desc: "f-desc", kinds: "f-kinds", tag: "f-tag" }[k] + '"]');
 }
 function savePreset() {
   try {
@@ -607,7 +632,9 @@ function applyPreset(name, version, t) {
   const p = t.preset;
   // 2つ目を読み込んだときも、戻す先は最初に読み込む前の入力のまま
   const before = preset ? preset.before : inputSnapshot();
-  setInputs({ title: p.title, content: p.content, kinds: p.diagnosisCount !== undefined ? String(p.diagnosisCount) : undefined, tag: p.hashtag, op: p.operation, mood: p.mood });
+  // 説明文：preset に description があればそれを、なければ preset の内容の最初の1文を入れる
+  const desc = p.description !== undefined ? p.description : p.content !== undefined ? firstSentence(p.content) : undefined;
+  setInputs({ title: p.title, content: p.content, desc: desc, kinds: p.diagnosisCount !== undefined ? String(p.diagnosisCount) : undefined, tag: p.hashtag, op: p.operation, mood: p.mood });
   const now = inputSnapshot();
   const changed = INPUT_KEYS.filter((k) => now[k] !== before[k]);
   preset = { name: name, version: version, id: t.id, label: t.label, description: t.description, changed: changed, before: before };
@@ -623,7 +650,7 @@ function loadPreset() {
     if (d && typeof d === "object" && typeof d.name === "string" && b && typeof b === "object" && !Array.isArray(b)) {
       preset = { name: d.name, version: s(d.version), id: s(d.id), label: s(d.label), description: s(d.description),
         changed: Array.isArray(d.changed) ? d.changed.filter((k, i, a) => INPUT_KEYS.includes(k) && a.indexOf(k) === i) : [],
-        before: { title: s(b.title), content: s(b.content), kinds: s(b.kinds) || "8", tag: s(b.tag),
+        before: { title: s(b.title), content: s(b.content), desc: s(b.desc), kinds: s(b.kinds) || "8", tag: s(b.tag),
           op: Object.prototype.hasOwnProperty.call(OPS, b.op) ? b.op : OP_DEFAULT, mood: Object.prototype.hasOwnProperty.call(MOODS, b.mood) ? b.mood : MOOD_DEFAULT } };
     }
   } catch (e) { preset = null; }
@@ -657,9 +684,9 @@ const jsStr = (s) => JSON.stringify(String(s)).replace(/</g, "\\u003c");
 
 function partsCode(inp) {
   const m = MOODS[inp.mood];
-  const desc = inp.content.length > 110 ? inp.content.slice(0, 110) + "…" : inp.content;
+  // og:description と description には説明文だけを入れる（内容欄の全文は入れない）。改行は空白にし、" はエスケープする
   const base = fill(PARTS, {
-    TITLE: escAttr(inp.title), DESC: escAttr(desc), URL: escAttr(inp.url),
+    TITLE: escAttr(oneLine(inp.title)), DESC: escAttr(oneLine(inp.desc)), URL: escAttr(oneLine(inp.url)),
     HOWTO: escAttr("操作：" + (OPS[inp.op].startHowto || OPS[inp.op].howto) + "\nスタートを押すと始まります。"),
     BG: m.bg, TEXT: m.text, SUB: m.sub, ACCENT: m.accent, ACCENT_TEXT: m.accentText, XBG: m.xbg, XTEXT: m.xtext,
     TITLE_JS: jsStr(inp.title), URL_JS: jsStr(inp.url), TAG_JS: jsStr(inp.tag),
@@ -697,7 +724,7 @@ let state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: false };
 function save() {
   const op = (document.querySelector('input[name="op"]:checked') || {}).value;
   const data = {
-    title: $("f-title").value, content: $("f-content").value, kinds: $("f-kinds").value, tag: $("f-tag").value,
+    title: $("f-title").value, content: $("f-content").value, desc: $("f-desc").value, kinds: $("f-kinds").value, tag: $("f-tag").value,
     url: $("f-url").value, op: op, mood: (document.querySelector('input[name="mood"]:checked') || {}).value, html: $("f-html").value, state: state,
   };
   try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) {}
@@ -710,6 +737,7 @@ function load() {
   const str = (x) => (typeof x === "string" ? x : typeof x === "number" ? String(x) : "");
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   $("f-title").value = str(d.title); $("f-content").value = str(d.content); $("f-kinds").value = str(d.kinds) || "8";
+  $("f-desc").value = str(d.desc); // 説明文欄がなかった頃の保存値では空（内容の最初の1文を使う）
   $("f-tag").value = str(d.tag); $("f-url").value = str(d.url);
   // 自由入力だった頃の雰囲気など、知らない値は初期値（明るくシンプル）にする
   const mo = document.querySelector('input[name="mood"][value="' + (typeof d.mood === "string" && has(MOODS, d.mood) ? d.mood : MOOD_DEFAULT) + '"]'); if (mo) mo.checked = true;
@@ -897,6 +925,29 @@ function check10(html, sel) {
   return why;
 }
 
+// 説明文（description・og:description）が1行で100字以内か。meta タグの属性値に改行が入っていないか
+const DESC_CHECK_MAX = 100;
+const decodeEnt = (v) => v.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi, (m, d, x, n) => d ? String.fromCodePoint(+d) : x ? String.fromCodePoint(parseInt(x, 16)) : { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[n.toLowerCase()]);
+function check11(html) {
+  const why = [];
+  const t = html.replace(/<!--[\s\S]*?-->/g, blank);
+  const reMeta = /<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi; let m;
+  while ((m = reMeta.exec(t))) {
+    const attrs = {}; const reA = /([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g; let a;
+    while ((a = reA.exec(m[0]))) {
+      const v = a[3] !== undefined ? a[3] : a[4] !== undefined ? a[4] : a[5];
+      attrs[a[1].toLowerCase()] = v;
+      if (/[\r\n]/.test(v)) why.push(lineOf(html, m.index) + "行目：<meta> の " + a[1] + " の値に改行が入っています。改行を空白に置き換えて1行にしてください。");
+    }
+    const key = (attrs.name || attrs.property || "").toLowerCase();
+    if ((key === "description" || key === "og:description") && attrs.content !== undefined) {
+      const n = Array.from(decodeEnt(attrs.content).replace(/\s+/g, " ").trim()).length;
+      if (n > DESC_CHECK_MAX) why.push(lineOf(html, m.index) + "行目：" + key + " の説明文が " + n + " 字あります。1行・" + DESC_CHECK_MAX + "字以内の短い説明文にしてください（ゲームの内容の全文は入れない）。");
+    }
+  }
+  return why.slice(0, 8);
+}
+
 // ===== og.png（canvas で作る） =====
 const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif';
 function wrapText(ctx, text, maxW) {
@@ -927,7 +978,7 @@ function splitTwo(ctx, text, maxW) {
 }
 // og.png の文言：入力内容から作る初期値。5. で直したら state.ogText に入れて、そちらを使う
 function ogDefault(inp) {
-  return { title: inp.title, desc: inp.content.replace(/\s+/g, " "), foot: (inp.tag ? inp.tag + "　" : "") + "ミニゲーム" };
+  return { title: inp.title, desc: inp.desc !== undefined ? inp.desc : descOf("", inp.content), foot: (inp.tag ? inp.tag + "　" : "") + "ミニゲーム" };
 }
 function ogText(inp) {
   const o = state.ogText;
@@ -1092,8 +1143,8 @@ $("b-paste").addEventListener("click", async () => {
   catch (e) { $("m-extract").textContent = "クリップボードを読めない環境です。欄に直接貼ってください。"; $("m-extract").className = "msg err"; }
 });
 
-const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない", "選んだ拡張部品が残っている"];
-const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8, 9]; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
+const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない", "選んだ拡張部品が残っている", "説明文・metaタグが1行"];
+const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8, 9, 10]; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
 
 $("b-check").addEventListener("click", async () => {
   const inp = readInput();
@@ -1124,7 +1175,7 @@ $("b-check").addEventListener("click", async () => {
 
   const og = await makeOg(inp);
   const readme = makeReadme(inp, state.ext);
-  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html), check10(html, state.ext)];
+  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html), check10(html, state.ext), check11(html)];
   checkCount++;
   renderChecks(res, new Date().toLocaleTimeString("ja-JP"));
   const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w.length);
@@ -1302,6 +1353,8 @@ for (const el of document.querySelectorAll("#sec-input input, #sec-input textare
 $("f-op").addEventListener("change", save);
 $("f-mood").addEventListener("change", save);
 $("f-kinds").addEventListener("input", showKindsError);
+$("f-desc").addEventListener("input", showDesc);
+$("f-content").addEventListener("input", showDesc);
 
 const MOOD_KEYS = { "明るくシンプル": "plain", "ポップでカラフル": "pop", "和風": "wa", "近未来的（ネオン）": "neon", "落ち着いたダーク": "dark" };
 (function buildMoods() {
@@ -1330,6 +1383,7 @@ load();
 loadExt();
 loadPreset();
 showKindsError();
+showDesc();
 setStep(1);
 if (state.prompted && $("f-title").value.trim()) {
   $("o-prompt").value = makePrompt(readInput());
