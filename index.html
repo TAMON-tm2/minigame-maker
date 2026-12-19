@@ -626,7 +626,7 @@ function setStep(n) {
   }
 }
 
-$("b-prompt").addEventListener("click", () => {
+$("b-prompt").addEventListener("click", async () => {
   const inp = readInput();
   const m = $("m-input");
   if (!inp.title) { m.textContent = "タイトルを入れてください（必須）"; m.className = "msg err"; $("f-title").focus(); return; }
@@ -634,15 +634,21 @@ $("b-prompt").addEventListener("click", () => {
   if (ke) { m.textContent = ke + "。直してから「プロンプトを作る」を押してください。"; m.className = "msg err"; $("f-kinds").focus(); return; }
   m.textContent = inp.url ? "" : "公開先URLが空です。og:image とシェアのURLが入らないので、分かっていれば入れてください。";
   m.className = inp.url ? "msg" : "msg err";
-  $("o-prompt").value = makePrompt(inp);
   state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: true };
   $("o-rewrites").textContent = "0";
   $("sec-prompt").hidden = false; $("sec-check").hidden = false;
-  // 前のプロンプトの結果（貼ったHTML・チェック結果・書き直し・動作テスト・zip）はすぐ空にする
-  $("f-html").value = ""; $("m-copy-prompt").textContent = "";
+  // 前のプロンプトとその結果（2. のプロンプト、3. の貼ったHTML・チェック結果・書き直し、動作テスト・zip）はすぐ空にする
+  $("o-prompt").value = ""; $("m-copy-prompt").textContent = "作っています…"; $("m-copy-prompt").className = "msg";
+  $("f-html").value = "";
   clearResults();
   checkCount = 0;
   setStep(2); save();
+  // 作り直したと分かるよう、空の状態を少し見せてから新しいプロンプトを出す
+  $("b-prompt").disabled = true; $("b-copy-prompt").disabled = true;
+  await new Promise((r) => setTimeout(r, 350));
+  $("b-prompt").disabled = false; $("b-copy-prompt").disabled = false;
+  $("o-prompt").value = makePrompt(inp); $("m-copy-prompt").textContent = "";
+  save();
   $("sec-prompt").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 let checkCount = 0;
