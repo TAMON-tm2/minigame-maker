@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ミニゲーム生成パッケージ</title>
+<meta name="description" content="ゲームの内容を入力すると、無料チャットに投げる用プロンプトを生成し、返ってきたHTMLを機械チェックして、公開用ファイル全部入りのzipをダウンロードできます">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ミニゲーム生成パッケージ">
+<meta property="og:description" content="ゲームの内容を入力すると、無料チャットに投げる用プロンプトを生成し、返ってきたHTMLを機械チェックして、公開用ファイル全部入りのzipをダウンロードできます">
+<meta property="og:url" content="https://tamon-tm2.github.io/mini-game-maker/">
+<meta property="og:image" content="https://tamon-tm2.github.io/mini-game-maker/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: #FFF8EC; color: #3E2A1E; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif; line-height: 1.6; }
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 28px; margin: 8px 0 4px; }
+.lead { margin: 0 0 16px; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; font-size: 14px; }
+.steps li { padding: 4px 12px; border-radius: 999px; background: #F1E4CC; color: #7A6450; }
+.steps li.on { background: #E0603A; color: #FFF; font-weight: bold; }
+.steps li.done { background: #3E2A1E; color: #FFF; }
+section.card { background: #FFF; border: 1px solid #E8D9BF; border-radius: 14px; padding: 18px; margin: 0 0 18px; }
+section.card h2 { font-size: 19px; margin: 0 0 12px; }
+label { display: block; font-weight: bold; margin: 12px 0 4px; }
+label small { font-weight: normal; color: #7A6450; }
+input[type=text], input[type=url], input[type=number], select, textarea {
+  width: 100%; font: inherit; font-size: 15px; padding: 9px 11px; border: 1px solid #CDB894; border-radius: 9px; background: #FFFDF8; color: inherit;
+}
+textarea { min-height: 96px; resize: vertical; }
+textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; min-height: 220px; white-space: pre; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+@media (max-width: 600px) { .row { grid-template-columns: 1fr; } }
+.radios { display: flex; gap: 16px; flex-wrap: wrap; }
+.radios label { display: inline-flex; align-items: center; gap: 6px; font-weight: normal; margin: 0; }
+button { font: inherit; font-weight: bold; border: 0; border-radius: 999px; padding: 10px 22px; cursor: pointer; background: #E0603A; color: #FFF; }
+button.sub { background: transparent; color: #3E2A1E; border: 2px solid #3E2A1E; padding: 8px 18px; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+.btns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 12px 0 0; }
+.msg { margin: 10px 0 0; font-size: 14px; }
+.err { color: #C0392B; font-weight: bold; }
+.ok { color: #1E8449; font-weight: bold; }
+.note { background: #FFF3D6; border-left: 4px solid #E0A030; padding: 8px 12px; border-radius: 6px; font-size: 14px; margin: 10px 0 0; }
+.human { background: #FDE2DE; border-left: 4px solid #C0392B; }
+ol.checks { list-style: none; padding: 0; margin: 0; }
+ol.checks li { padding: 8px 10px; border-bottom: 1px dashed #E8D9BF; }
+ol.checks li .mark { display: inline-block; width: 1.6em; font-weight: bold; }
+ol.checks li.pass .mark { color: #1E8449; }
+ol.checks li.fail .mark { color: #C0392B; }
+ol.checks li .why { display: block; margin: 4px 0 0 1.6em; font-size: 13px; color: #7A3B2E; white-space: pre-wrap; word-break: break-all; }
+.count { font-weight: bold; }
+iframe.play { width: 100%; max-width: 420px; height: 720px; max-height: 80vh; border: 2px solid #3E2A1E; border-radius: 14px; background: #FFF; display: block; margin: 10px auto 0; }
+.preview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 600px) { .preview { grid-template-columns: 1fr; } }
+.preview img { width: 100%; border: 1px solid #E8D9BF; border-radius: 8px; display: block; }
+.preview pre { margin: 0; white-space: pre-wrap; font-size: 13px; background: #FFFDF8; border: 1px solid #E8D9BF; border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; }
+footer { font-size: 13px; color: #7A6450; text-align: center; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ミニゲーム生成パッケージ</h1>
+  <p class="lead">ゲームの内容を入力すると、無料チャットに投げる用プロンプトを作ります。返ってきたHTMLを機械チェックし、試遊して確かめたら、公開用ファイル全部入りのzipをダウンロードできます。すべてこのブラウザの中だけで動き、どこにも送信しません。</p>
+  <ol class="steps" id="steps">
+    <li data-s="1">1 入力</li><li data-s="2">2 プロンプト</li><li data-s="3">3 チェック</li><li data-s="4">4 試遊</li><li data-s="5">5 zip</li>
+  </ol>
+
+  <section class="card" id="sec-input">
+    <h2>1. ゲームの内容</h2>
+    <label for="f-title">タイトル <small>（必須。og.png・README・zipのファイル名に使います）</small></label>
+    <input type="text" id="f-title" maxlength="60" placeholder="例：わりばし">
+    <label for="f-content">ゲームの内容</label>
+    <textarea id="f-content" placeholder="例：割り箸の割れ目を上から下へ指でなぞって割る。木目で割れ目が横へずれるので、逆へ寄せてまっすぐ割るほど高得点。"></textarea>
+    <div class="row">
+      <div>
+        <label for="f-kinds">診断・評価の種類数</label>
+        <input type="number" id="f-kinds" min="2" max="12" value="5">
+      </div>
+      <div>
+        <label for="f-tag">ハッシュタグ</label>
+        <input type="text" id="f-tag" placeholder="例：#わりばし診断">
+      </div>
+    </div>
+    <label for="f-url">公開先URL <small>（例：https://ユーザー名.github.io/リポジトリ名/）</small></label>
+    <input type="url" id="f-url" placeholder="https://tamon-tm2.github.io/waribashi/">
+    <label>操作</label>
+    <div class="radios" id="f-op">
+      <label><input type="radio" name="op" value="タップ" checked> タップ</label>
+      <label><input type="radio" name="op" value="クリック"> クリック</label>
+      <label><input type="radio" name="op" value="ドラッグ"> ドラッグ</label>
+    </div>
+    <label for="f-mood">見た目の雰囲気</label>
+    <input type="text" id="f-mood" placeholder="例：和風、木の色、やさしい">
+    <div class="btns"><button type="button" id="b-prompt">プロンプトを作る</button></div>
+    <p class="msg" id="m-input" aria-live="polite"></p>
+  </section>
+
+  <section class="card" id="sec-prompt" hidden>
+    <h2>2. 投げる用プロンプト</h2>
+    <p class="msg">コピーして、無料チャット（新しい会話）に貼って送信してください。</p>
+    <textarea class="code" id="o-prompt" readonly></textarea>
+    <div class="btns"><button type="button" id="b-copy-prompt">コピー</button><span class="msg" id="m-copy-prompt"></span></div>
+  </section>
+
+  <section class="card" id="sec-check" hidden>
+    <h2>3. 返ってきたHTMLをチェック</h2>
+    <p class="msg">チャットの返事をコピーして、ここに貼ってください。説明文や <code>```</code> が混ざっていても、&lt;!DOCTYPE から &lt;/html&gt; までを切り出します。</p>
+    <textarea class="code" id="f-html" placeholder="&lt;!DOCTYPE html&gt; …"></textarea>
+    <div class="btns">
+      <button type="button" id="b-check">チェックする</button>
+      <button type="button" class="sub" id="b-paste">クリップボードから貼る</button>
+      <span>書き直し回数：<span class="count" id="o-rewrites">0</span> / 2 回</span>
+    </div>
+    <p class="msg" id="m-extract"></p>
+    <ol class="checks" id="o-checks"></ol>
+    <div id="box-rewrite" hidden>
+      <p class="note">落ちた項目があります。下の書き直し用プロンプトをコピーして、<b>さっきと同じチャットの続き</b>に貼ってください（「さっきの」が通じるように）。返ってきたHTMLを上の欄に貼り直して、もう一度チェックします。</p>
+      <textarea class="code" id="o-rewrite" readonly></textarea>
+      <div class="btns"><button type="button" id="b-copy-rewrite">コピー</button><span class="msg" id="m-copy-rewrite"></span></div>
+    </div>
+    <p class="note human" id="box-human" hidden>書き直しを2回しても通りませんでした。人間の確認に回してください（落ちた項目を見て手で直すか、内容を変えて「プロンプトを作る」からやり直します）。</p>
+  </section>
+
+  <section class="card" id="sec-play" hidden>
+    <h2>4. 試遊（人間が確認）</h2>
+    <p class="msg">面白さ・操作感は機械チェックでは見ていません。ここで実際に遊んで確かめてください。安全のため、試遊中はシェアボタンを押しても X は開きません。</p>
+    <div class="btns"><button type="button" class="sub" id="b-reload">最初から遊び直す</button></div>
+    <iframe class="play" id="o-play" sandbox="allow-scripts" title="試遊"></iframe>
+    <label style="margin-top:14px"><input type="checkbox" id="f-played"> 遊んで確認しました</label>
+  </section>
+
+  <section class="card" id="sec-zip" hidden>
+    <h2>5. 公開用ファイルをダウンロード</h2>
+    <div class="preview">
+      <div><b>og.png</b>（1200×630）<img id="o-og" alt="シェア用画像"></div>
+      <div><b>README.md</b><pre id="o-readme"></pre></div>
+    </div>
+    <div class="btns"><button type="button" id="b-zip" disabled>zipをダウンロード</button><span class="msg" id="m-zip"></span></div>
+  </section>
+
+  <footer>入力した内容はこのブラウザ（localStorage）にだけ保存されます。</footer>
+</main>
+
+<script>
+"use strict";
+// ===== 部品（生成AIに渡す完成済みコード） =====
+const PARTS = /*@@PARTS@@*/;
+
+// ===== 定義ファイルの文面 =====
+const PROMPT_TEMPLATE = `あなたはブラウザで動くミニゲームを作る担当です。
+用途：ユーザーがURLを開いてすぐ遊び、結果をXでシェアするゲームです。
+
+下の部品（スタート画面、結果画面、シェアボタン、OGPタグ、画面サイズ調整、診断の仕組み）は完成済みです。作り直さないでください。
+あなたが作るのは、ゲーム部分と、診断データ MG_DIAGNOSES の中身だけです。
+ゲームが終わったら mgShowResult(score, diagnosis) を呼んでください。
+
+出すものは index.html の中身だけです。説明文・前置き・コードブロックの囲みは付けないでください。
+
+ミニゲームの条件：
+- 1ファイルで完結する。外部のライブラリ、画像、フォント、APIを読み込まない
+- 操作は{{操作}}だけに絞る
+- 1回のプレイは1分以内で終わる
+- 個人情報、APIキー、外部への送信コードを入れない
+- 日本語で表示する
+- 見た目の雰囲気：{{雰囲気}}
+
+作るゲーム：
+- タイトル：{{タイトル}}
+- 内容：{{内容}}
+- 診断・評価の種類：{{種類数}}種類（MG_DIAGNOSES に{{種類数}}件、スコア帯の min が小さい順）
+- ハッシュタグ：{{タグ}}
+- ゲームURL：{{公開先URL}}
+- og:image は {{公開先URL}}og.png にすること
+
+--- 部品ここから ---
+{{部品コード}}
+--- 部品ここまで ---`;
+
+const REWRITE_TEMPLATE = `さっきの index.html は、次のチェックに落ちました。
+{{落ちた項目と理由}}
+
+落ちた箇所だけ直して、index.html の中身だけを出してください。
+説明文・前置き・コードブロックの囲みは付けないでください。
+部品（mg-start、mg-result、mg-share、OGPタグ）は作り直さないでください。`;
+
+const README_TEMPLATE = `# {{タイトル}}
+{{内容}}
+## 遊び方
+操作：{{操作}}
+## 公開手順
+1. このフォルダの中身をGitHubリポジトリに置く
+2. Settings > Pages で公開する
+3. 公開URLが {{公開先URL}} と違う場合は、index.html の og:image とシェア文のURLを合わせる`;
+
+const MAX_REWRITES = 2;
+const SIZE_LIMIT = 200 * 1024;
+const STORE_KEY = "mini-game-maker:v1";
+const $ = (id) => document.getElementById(id);
+
+// ===== 入力 =====
+function normUrl(u) {
+  u = (u || "").trim();
+  if (!u) return "";
+  u = u.replace(/[?#].*$/, "").replace(/\/index\.html?$/i, "");
+  return u.replace(/\/+$/, "") + "/";
+}
+function normTag(t) {
+  return (t || "").trim().split(/[\s　]+/).filter(Boolean).map((x) => (x[0] === "#" || x[0] === "＃") ? "#" + x.slice(1) : "#" + x).join(" ");
+}
+function readInput() {
+  const op = (document.querySelector('input[name="op"]:checked') || {}).value || "タップ";
+  return {
+    title: $("f-title").value.trim(),
+    content: $("f-content").value.trim(),
+    kinds: Math.max(2, Math.min(12, parseInt($("f-kinds").value, 10) || 5)),
+    tag: normTag($("f-tag").value),
+    url: normUrl($("f-url").value),
+    op: op,
+    mood: $("f-mood").value.trim(),
+  };
+}
+const fill = (tpl, map) => tpl.replace(/\{\{([^{}]+)\}\}/g, (m, k) => (k in map ? String(map[k]) : m));
+const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const jsStr = (s) => JSON.stringify(String(s)).replace(/</g, "\\u003c");
+
+function partsCode(inp) {
+  const desc = inp.content.length > 110 ? inp.content.slice(0, 110) + "…" : inp.content;
+  return fill(PARTS, {
+    TITLE: escAttr(inp.title), DESC: escAttr(desc), URL: escAttr(inp.url),
+    HOWTO: escAttr("操作：" + inp.op + "\nスタートを押すと始まります。"),
+    TITLE_JS: jsStr(inp.title), URL_JS: jsStr(inp.url), TAG_JS: jsStr(inp.tag),
+  });
+}
+function makePrompt(inp) {
+  return fill(PROMPT_TEMPLATE, {
+    "操作": inp.op, "雰囲気": inp.mood || "おまかせ", "タイトル": inp.title, "内容": inp.content || "おまかせ",
+    "種類数": inp.kinds, "タグ": inp.tag || "なし", "公開先URL": inp.url, "部品コード": partsCode(inp),
+  });
+}
+function makeReadme(inp) {
+  return fill(README_TEMPLATE, { "タイトル": inp.title, "内容": inp.content, "操作": inp.op, "公開先URL": inp.url || "（未入力）" });
+}
+
+// ===== 保存 =====
+let state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: false };
+function save() {
+  const op = (document.querySelector('input[name="op"]:checked') || {}).value;
+  const data = {
+    title: $("f-title").value, content: $("f-content").value, kinds: $("f-kinds").value, tag: $("f-tag").value,
+    url: $("f-url").value, op: op, mood: $("f-mood").value, html: $("f-html").value, state: state,
+  };
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) {}
+}
+function load() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) {}
+  if (!d) return;
+  $("f-title").value = d.title || ""; $("f-content").value = d.content || ""; $("f-kinds").value = d.kinds || 5;
+  $("f-tag").value = d.tag || ""; $("f-url").value = d.url || ""; $("f-mood").value = d.mood || "";
+  $("f-html").value = d.html || "";
+  const r = document.querySelector('input[name="op"][value="' + d.op + '"]'); if (r) r.checked = true;
+  if (d.state) state = Object.assign(state, d.state);
+}
+
+// ===== コピー（できなければ全選択） =====
+async function copyFrom(ta, msgEl) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(ta.value); ok = true; } catch (e) {}
+  if (!ok) {
+    ta.focus(); ta.select();
+    try { ok = document.execCommand("copy"); } catch (e) {}
+  }
+  if (ok) { msgEl.textContent = "コピーしました"; msgEl.className = "msg ok"; }
+  else { ta.focus(); ta.select(); msgEl.textContent = "コピーできない環境です。全選択したので Ctrl+C（長押し→コピー）でコピーしてください"; msgEl.className = "msg err"; }
+}
+
+// ===== 貼られた文から HTML を切り出す =====
+function extractHtml(raw) {
+  const s = (raw || "").replace(/^\uFEFF/, "");
+  const start = s.search(/<!DOCTYPE/i);
+  const endM = /<\/html\s*>/ig; let end = -1, m;
+  while ((m = endM.exec(s))) end = m.index + m[0].length;
+  const out = { html: "", noDoctype: start < 0, truncated: end < 0 || (start >= 0 && end < start), trimmed: false };
+  if (start >= 0 && !out.truncated) {
+    out.html = s.slice(start, end);
+    out.trimmed = s.trim() !== out.html;
+  } else if (start >= 0) {
+    out.html = s.slice(start).replace(/\s*```\s*$/, "");
+  } else {
+    out.html = s.trim();
+  }
+  return out;
+}
+
+// ===== 機械チェック（貼られた script は実行しない） =====
+const lineOf = (text, idx) => text.slice(0, idx).split("\n").length;
+const blank = (str) => str.replace(/[^\n]/g, " "); // 位置（行番号）を保ったまま消す
+const snippet = (s) => (s.length > 70 ? s.slice(0, 70) + "…" : s);
+
+function scripts(html) {
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi; const out = []; let m;
+  while ((m = re.exec(html))) out.push({ attrs: m[1], code: m[2], index: m.index + m[0].indexOf(">") + 1 });
+  return out;
+}
+
+function check1(html, ex) {
+  const why = [];
+  if (ex.truncated) why.push("</html> がありません。途中で切れている可能性があります（長さ制限）。");
+  if (!/<!DOCTYPE/i.test(html)) why.push("<!DOCTYPE がありません。");
+  for (const sc of scripts(html)) {
+    if (/\bsrc\s*=/.test(sc.attrs)) continue;
+    const t = (/\btype\s*=\s*["']?([^"'\s>]+)/i.exec(sc.attrs) || [])[1];
+    if (t && !/^(text|application)\/(java|ecma)script$|^module$/i.test(t)) continue;
+    try { new Function(sc.code); } // 構文だけ確認する。呼び出さないので実行はされない
+    catch (e) { why.push(lineOf(html, sc.index) + "行目からの script に構文エラー：" + e.message); }
+  }
+  return why;
+}
+
+function check2(html, inp) {
+  let t = html.replace(/<!--[\s\S]*?-->/g, blank);
+  t = t.replace(/<meta\b[^>]*\b(?:property|name)\s*=\s*["']?(?:og|twitter):[^>]*>/gi, blank); // OGPタグ
+  t = t.replace(/https?:\/\/www\.w3\.org\/[^\s"'<>)`]*/gi, blank); // 名前空間の宣言
+  const allowed = (u) => /^https:\/\/(twitter\.com|x\.com)\/intent\//i.test(u) || (inp.url && u.indexOf(inp.url.replace(/\/$/, "")) === 0);
+  const why = [];
+  const reUrl = /(?:https?:)?\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}[^\s"'<>)`]*/g; let m;
+  const reLoad = /<(?:link|script|img|iframe|audio|video|source|embed|object|input)\b[^>]*\b(?:src|href|data|srcset)\s*=\s*["']?\s*(?:https?:)?\/\//gi;
+  while ((m = reLoad.exec(t))) {
+    const u = (reUrl.exec(t.slice(m.index)) || [""])[0]; reUrl.lastIndex = 0;
+    if (!allowed(u)) why.push(lineOf(html, m.index) + "行目：外部の読み込み " + snippet(u || m[0]));
+  }
+  const reAbs = /https?:\/\/[^\s"'<>)`\\]+/gi;
+  while ((m = reAbs.exec(t))) {
+    if (allowed(m[0])) continue;
+    const msg = lineOf(html, m.index) + "行目：外部URL " + snippet(m[0]);
+    if (!why.some((w) => w.indexOf(m[0].slice(0, 40)) >= 0)) why.push(msg);
+  }
+  const reApi = /\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b|@import\b|\bimport\s*\(/g;
+  while ((m = reApi.exec(t))) why.push(lineOf(html, m.index) + "行目：外部と通信・読み込みするコード " + m[0].replace(/\s*\($/, "("));
+  return why.slice(0, 8);
+}
+
+function check3(html) {
+  const bytes = new TextEncoder().encode(html).length;
+  return bytes > SIZE_LIMIT ? ["index.html が " + (bytes / 1024).toFixed(1) + "KB あります（上限 200KB）。小さくしてください。"] : [];
+}
+
+function check4(html) {
+  const why = [];
+  for (const id of ["mg-start", "mg-result", "mg-share"]) {
+    if (!new RegExp("\\bid\\s*=\\s*[\"']?" + id + "[\"'\\s>]").test(html)) why.push('id="' + id + '" がありません（部品を作り直さず残してください）。');
+  }
+  for (const p of ["og:title", "og:image"]) {
+    if (!new RegExp("<meta\\b[^>]*\\bproperty\\s*=\\s*[\"']?" + p + "[\"'\\s>]", "i").test(html)) why.push("<meta property=\"" + p + "\"> がありません。");
+  }
+  return why;
+}
+
+function check5(html) {
+  const code = scripts(html).map((s) => s.code).join("\n").replace(/\bfunction\s+mgShowResult\s*\(/g, "");
+  const why = [];
+  if (!/\bmgShowResult\s*\(/.test(code)) why.push("ゲーム終了時に mgShowResult(score, diagnosis) を呼んでいません。");
+  if (!/\b(?:const|let|var)\s+MG_DIAGNOSES\s*=|\bwindow\.MG_DIAGNOSES\s*=/.test(code)) why.push("MG_DIAGNOSES の定義がありません。");
+  return why;
+}
+
+function check6(html) {
+  const t = html.replace(/data:[a-z]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, blank);
+  const pats = [
+    ["APIキーらしき文字列", /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}/g],
+    ["APIキーらしき文字列", /\bAKIA[0-9A-Z]{16}\b/g],
+    ["APIキーらしき文字列", /\bAIza[0-9A-Za-z_-]{35}\b/g],
+    ["APIキーらしき文字列", /\bgh[pousr]_[A-Za-z0-9]{30,}\b/g],
+    ["APIキーらしき文字列", /\bxox[abprs]-[A-Za-z0-9-]{10,}/g],
+    ["APIキーらしき文字列", /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/g],
+    ["APIキーらしき文字列", /\b(?:api[_-]?key|apikey|secret|access[_-]?token|auth[_-]?token|password)\b["']?\s*[:=]\s*["'][^"'\s]{8,}["']/gi],
+    ["メールアドレス", /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g],
+    ["電話番号", /(?<![\d.])0\d{1,4}-\d{1,4}-\d{3,4}(?![\d.])/g],
+    ["電話番号", /(?<![\d.])0[5789]0\d{8}(?![\d.])/g],
+    ["電話番号", /\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4}/g],
+  ];
+  const why = []; const seen = new Set();
+  for (const [name, re] of pats) {
+    let m;
+    while ((m = re.exec(t))) {
+      if (seen.has(m.index)) continue; seen.add(m.index);
+      const shown = m[0].length > 12 ? m[0].slice(0, 6) + "…" + m[0].slice(-3) : m[0];
+      why.push(lineOf(html, m.index) + "行目：" + name + "「" + shown + "」");
+    }
+  }
+  return why.slice(0, 8);
+}
+
+// ===== og.png（canvas で作る） =====
+const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif';
+function wrapText(ctx, text, maxW) {
+  const lines = []; let cur = "";
+  const tokens = text.match(/[A-Za-z0-9'’.,!?&:;\-]+\s*|\s+|./gu) || [];
+  for (const tk of tokens) {
+    if (ctx.measureText(cur + tk).width <= maxW || !cur) {
+      if (ctx.measureText(tk).width > maxW) { for (const ch of tk) { if (ctx.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ""; } cur += ch; } }
+      else cur += tk;
+    } else { lines.push(cur.trimEnd()); cur = tk.trimStart(); }
+  }
+  if (cur.trim()) lines.push(cur.trimEnd());
+  return lines;
+}
+// 2行に分ける：英単語の途中や、行頭に来てはいけない文字（ー、小さい字、句読点）の前では切らない。長いほうの行が一番短くなる位置を選ぶ
+const NO_HEAD = /^[ー～、。，．・！？!?）)」』】ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ゛゜]/;
+function splitTwo(ctx, text, maxW) {
+  const ch = Array.from(text); let best = null;
+  for (let i = 1; i < ch.length; i++) {
+    const a = ch.slice(0, i).join(""), b = ch.slice(i).join("");
+    if (/[A-Za-z0-9]$/.test(a) && /^[A-Za-z0-9]/.test(b)) continue;
+    if (NO_HEAD.test(b)) continue;
+    const l1 = a.trimEnd(), l2 = b.trimStart();
+    const w = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width);
+    if (w <= maxW && (!best || w < best.w)) best = { w: w, lines: [l1, l2] };
+  }
+  return best ? best.lines : null;
+}
+async function makeOg(inp) {
+  const W = 1200, H = 630, PADX = 80, MAXW = W - PADX * 2;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#FFF8EC"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#E0603A"; ctx.fillRect(0, H - 22, W, 22);
+  ctx.fillStyle = "#F1E4CC"; ctx.beginPath(); ctx.arc(W - 70, 80, 190, 0, Math.PI * 2); ctx.fill();
+  // タイトル：1行で大きく入るならそのまま。入らなければ、行の長さがそろう位置で2行に。それでも長いときは3行まで
+  const tries = [];
+  for (let s = 124; s >= 84; s -= 4) tries.push([s, () => (ctx.measureText(inp.title).width <= MAXW ? [inp.title] : null)]);
+  for (let s = 120; s >= 56; s -= 4) tries.push([s, () => splitTwo(ctx, inp.title, MAXW)]);
+  for (let s = 64; s >= 36; s -= 4) tries.push([s, () => { const w = wrapText(ctx, inp.title, MAXW); return w.length <= 3 ? w : null; }]);
+  let size = 36, tl = null;
+  for (const [s, fn] of tries) { ctx.font = "bold " + s + "px " + FONT; tl = fn(); if (tl) { size = s; break; } }
+  if (!tl) { ctx.font = "bold 36px " + FONT; tl = wrapText(ctx, inp.title, MAXW); }
+  // 説明：2行まで、はみ出す分は「…」
+  const dsize = 36; ctx.font = dsize + "px " + FONT;
+  let dl = inp.content ? wrapText(ctx, inp.content.replace(/\s+/g, " "), MAXW) : [];
+  if (dl.length > 2) {
+    let last = dl[1];
+    while (last && ctx.measureText(last + "…").width > MAXW) last = last.slice(0, -1);
+    dl = [dl[0], last + "…"];
+  }
+  const lh = Math.round(size * 1.22), dlh = Math.round(dsize * 1.5);
+  const block = tl.length * lh + (dl.length ? 34 + dl.length * dlh : 0);
+  let y = Math.max(70, Math.round((H - 22 - 70 - block) / 2) + 20);
+  ctx.textBaseline = "top"; ctx.fillStyle = "#3E2A1E"; ctx.font = "bold " + size + "px " + FONT;
+  for (const l of tl) { ctx.fillText(l, PADX, y); y += lh; }
+  ctx.fillStyle = "#6B5440"; ctx.font = dsize + "px " + FONT; y += 34;
+  for (const l of dl) { ctx.fillText(l, PADX, y); y += dlh; }
+  ctx.fillStyle = "#E0603A"; ctx.font = "bold 30px " + FONT; ctx.textBaseline = "alphabetic";
+  const foot = (inp.tag ? inp.tag + "　" : "") + "ミニゲーム";
+  const fl = wrapText(ctx, foot, MAXW)[0] || "";
+  ctx.fillText(fl, PADX, H - 50);
+  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+  return { blob: blob, titleLines: tl, overflow: tl.length > 3 };
+}
+
+async function check7(inp, og) {
+  const why = [];
+  if (!og || !og.blob) return ["og.png を作れませんでした。"];
+  const b = new Uint8Array(await og.blob.arrayBuffer());
+  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (!sig.every((v, i) => b[i] === v)) why.push("PNG ではありません。");
+  const dv = new DataView(b.buffer);
+  const w = dv.getUint32(16), h = dv.getUint32(20);
+  if (w !== 1200 || h !== 630) why.push("大きさが " + w + "x" + h + " です（1200x630 が必要）。");
+  const drawn = og.titleLines.join("").replace(/\s+/g, "");
+  if (!inp.title || drawn !== inp.title.replace(/\s+/g, "")) why.push("タイトルが入っていません。");
+  if (og.overflow) why.push("タイトルが長すぎて収まりません。短くしてください。");
+  return why;
+}
+
+function check8(md) {
+  const why = [];
+  const sec = (name) => { const m = new RegExp("^## " + name + "\\s*\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))", "m").exec(md); return m ? m[1].trim() : ""; };
+  if (!sec("遊び方")) why.push("遊び方がありません。");
+  if (!sec("公開手順")) why.push("公開手順がありません。");
+  if (/\{\{|\}\}/.test(md)) why.push("{{ }} の差し込み残りがあります。");
+  return why;
+}
+
+// ===== zip（無圧縮 store、CRC32、UTF-8 ファイル名） =====
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
+  const d = new Date();
+  const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2);
+  const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const f of files) {
+    const name = enc.encode(f.name); const data = f.data; const crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+    ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint16(30, 0, true); ch.setUint16(32, 0, true); ch.setUint16(34, 0, true); ch.setUint16(36, 0, true); ch.setUint32(38, 0, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((s, a) => s + a.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+}
+function zipName(title) {
+  const base = title.replace(/[\\/:*?"<>|\u0000-\u001F\u007F]/g, "").replace(/\s+/g, "_").replace(/^[.\s_]+|[.\s_]+$/g, "").slice(0, 60);
+  return (base || "minigame") + ".zip";
+}
+
+// ===== 画面の動き =====
+let current = { html: "", og: null, readme: "", allPass: false };
+function setStep(n) {
+  for (const li of document.querySelectorAll("#steps li")) {
+    const s = +li.dataset.s; li.className = s < n ? "done" : s === n ? "on" : "";
+  }
+}
+
+$("b-prompt").addEventListener("click", () => {
+  const inp = readInput();
+  const m = $("m-input");
+  if (!inp.title) { m.textContent = "タイトルを入れてください（必須）"; m.className = "msg err"; $("f-title").focus(); return; }
+  m.textContent = inp.url ? "" : "公開先URLが空です。og:image とシェアのURLが入らないので、分かっていれば入れてください。";
+  m.className = inp.url ? "msg" : "msg err";
+  $("o-prompt").value = makePrompt(inp);
+  state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: true };
+  $("o-rewrites").textContent = "0";
+  $("sec-prompt").hidden = false; $("sec-check").hidden = false;
+  $("o-checks").innerHTML = ""; $("box-rewrite").hidden = true; $("box-human").hidden = true;
+  $("sec-play").hidden = true; $("sec-zip").hidden = true; $("m-extract").textContent = "";
+  setStep(2); save();
+  $("sec-prompt").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("b-copy-prompt").addEventListener("click", () => copyFrom($("o-prompt"), $("m-copy-prompt")));
+$("b-copy-rewrite").addEventListener("click", () => copyFrom($("o-rewrite"), $("m-copy-rewrite")));
+$("b-paste").addEventListener("click", async () => {
+  try { $("f-html").value = await navigator.clipboard.readText(); save(); }
+  catch (e) { $("m-extract").textContent = "クリップボードを読めない環境です。欄に直接貼ってください。"; $("m-extract").className = "msg err"; }
+});
+
+const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている"];
+
+$("b-check").addEventListener("click", async () => {
+  const inp = readInput();
+  const raw = $("f-html").value;
+  const me = $("m-extract");
+  if (!raw.trim()) { me.textContent = "HTMLを貼ってください"; me.className = "msg err"; return; }
+  if (!inp.title) { me.textContent = "1. のタイトルを入れてください（og.png と README に使います）"; me.className = "msg err"; return; }
+  $("o-checks").innerHTML = ""; me.textContent = "チェック中…"; me.className = "msg";
+  const ex = extractHtml(raw);
+  if (ex.truncated) { me.textContent = "</html> がありません。途中で切れているようです（生成が長さ制限で切れた可能性）。チャットに「続きを出して」と頼むか、書き直しを頼んでください。"; me.className = "msg err"; }
+  else if (ex.trimmed) { me.textContent = "説明文や ``` を取り除いて、<!DOCTYPE から </html> までを切り出しました。"; me.className = "msg ok"; }
+  else { me.textContent = "チェックしました"; me.className = "msg"; }
+  const html = ex.html;
+
+  // 書き直し回数：落ちたあとに別のHTMLを貼ってチェックしたら 1 回
+  if (state.lastFailed && state.lastHtml && html !== state.lastHtml) state.rewrites = Math.min(MAX_REWRITES, state.rewrites + 1);
+
+  const og = await makeOg(inp);
+  const readme = makeReadme(inp);
+  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme)];
+  const list = $("o-checks"); list.innerHTML = "";
+  res.forEach((why, i) => {
+    const li = document.createElement("li"); li.className = why.length ? "fail" : "pass";
+    const mark = document.createElement("span"); mark.className = "mark"; mark.textContent = why.length ? "✗" : "✓";
+    li.append(mark, (i + 1) + ". " + CHECK_NAMES[i]);
+    if (why.length) { const w = document.createElement("span"); w.className = "why"; w.textContent = why.join("\n"); li.append(w); }
+    list.append(li);
+  });
+  const gameFails = res.slice(0, 6).map((w, i) => [i, w]).filter(([, w]) => w.length);
+  const allPass = res.every((w) => !w.length);
+  state.lastHtml = html; state.lastFailed = gameFails.length > 0;
+  $("o-rewrites").textContent = String(state.rewrites);
+
+  $("box-rewrite").hidden = true; $("box-human").hidden = true;
+  if (gameFails.length) {
+    if (state.rewrites >= MAX_REWRITES) { $("box-human").hidden = false; }
+    else {
+      const reasons = gameFails.map(([i, w]) => (i + 1) + ". " + CHECK_NAMES[i] + "\n" + w.map((x) => "  - " + x).join("\n")).join("\n");
+      $("o-rewrite").value = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": reasons });
+      $("m-copy-rewrite").textContent = "";
+      $("box-rewrite").hidden = false;
+    }
+  }
+  current = { html: html, og: og, readme: readme, allPass: allPass };
+  if (!gameFails.length) {
+    $("o-play").srcdoc = html;
+    $("sec-play").hidden = false; $("sec-zip").hidden = false;
+    if ($("o-og").src) URL.revokeObjectURL($("o-og").src);
+    $("o-og").src = URL.createObjectURL(og.blob);
+    $("o-readme").textContent = readme;
+    $("f-played").checked = false; updateZip();
+    setStep(4);
+  } else {
+    $("sec-play").hidden = true; $("sec-zip").hidden = true; $("o-play").removeAttribute("srcdoc");
+    setStep(3);
+  }
+  save();
+});
+
+$("b-reload").addEventListener("click", () => { if (current.html) $("o-play").srcdoc = current.html + "\n<!-- " + Date.now() + " -->"; });
+function updateZip() {
+  $("b-zip").disabled = !(current.allPass && $("f-played").checked);
+  $("m-zip").textContent = !current.allPass ? "チェック7・8が通っていません" : $("f-played").checked ? "" : "試遊して「遊んで確認しました」に印を付けるとダウンロードできます";
+  if (current.allPass && $("f-played").checked) setStep(5);
+}
+$("f-played").addEventListener("change", updateZip);
+$("b-zip").addEventListener("click", async () => {
+  const inp = readInput(); const enc = new TextEncoder();
+  const blob = makeZip([
+    { name: "index.html", data: enc.encode(current.html) },
+    { name: "og.png", data: new Uint8Array(await current.og.blob.arrayBuffer()) },
+    { name: "README.md", data: enc.encode(current.readme + "\n") },
+  ]);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = zipName(inp.title);
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  $("m-zip").textContent = a.download + " をダウンロードしました"; $("m-zip").className = "msg ok";
+});
+
+for (const el of document.querySelectorAll("#sec-input input, #sec-input textarea, #f-html")) el.addEventListener("input", save);
+for (const el of document.querySelectorAll('input[name="op"]')) el.addEventListener("change", save);
+
+load();
+setStep(1);
+if (state.prompted && $("f-title").value.trim()) {
+  $("o-prompt").value = makePrompt(readInput());
+  $("sec-prompt").hidden = false; $("sec-check").hidden = false; $("o-rewrites").textContent = String(state.rewrites); setStep(2);
+}
+</script>
+</body>
+</html>

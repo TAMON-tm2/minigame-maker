@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{TITLE}}</title>
+<!-- 部品：OGPタグ（作り直さない） -->
+<meta name="description" content="{{DESC}}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{TITLE}}">
+<meta property="og:description" content="{{DESC}}">
+<meta property="og:url" content="{{URL}}">
+<meta property="og:image" content="{{URL}}og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+/* 部品：画面サイズ調整（スマホ・PC両対応。作り直さない） */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #FFF8EC; color: #3E2A1E;
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%; overscroll-behavior: none;
+}
+#mg-app {
+  max-width: 480px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+}
+.mg-screen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.mg-screen[hidden] { display: none; }
+#mg-game { justify-content: flex-start; position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
+.mg-title { font-size: clamp(32px, 10vw, 52px); margin: 0; line-height: 1.2; }
+.mg-howto { font-size: 16px; line-height: 1.7; margin: 0; white-space: pre-wrap; }
+.mg-btn {
+  font: inherit; font-size: 18px; font-weight: bold; border: 0; border-radius: 999px;
+  padding: 14px 28px; min-width: 220px; cursor: pointer; background: #E0603A; color: #FFF;
+}
+.mg-btn:active { transform: scale(0.97); }
+.mg-btn-x { background: #111; }
+.mg-btn-sub { background: transparent; color: #3E2A1E; border: 2px solid #3E2A1E; }
+.mg-score-label { margin: 0; font-size: 15px; opacity: 0.7; }
+.mg-score { margin: 0; font-size: clamp(48px, 16vw, 72px); font-weight: bold; line-height: 1.1; }
+.mg-label { margin: 0; font-size: 24px; font-weight: bold; color: #E0603A; }
+.mg-diagnosis { margin: 0 0 8px; font-size: 16px; line-height: 1.7; max-width: 26em; }
+/* ゲーム部分のスタイルは、この下に書く */
+</style>
+</head>
+<body>
+<main id="mg-app">
+  <!-- 部品：スタート画面（作り直さない） -->
+  <section id="mg-start" class="mg-screen">
+    <h1 class="mg-title">{{TITLE}}</h1>
+    <p class="mg-howto">{{HOWTO}}</p>
+    <button id="mg-start-btn" class="mg-btn" type="button">スタート</button>
+  </section>
+
+  <!-- ゲーム部分：この section の中に作る（スタートで表示され、mgOnStart(area) が呼ばれる） -->
+  <section id="mg-game" class="mg-screen" hidden></section>
+
+  <!-- 部品：結果画面（作り直さない） -->
+  <section id="mg-result" class="mg-screen" hidden>
+    <p class="mg-score-label">スコア</p>
+    <p id="mg-score" class="mg-score"></p>
+    <p id="mg-label" class="mg-label"></p>
+    <p id="mg-diagnosis" class="mg-diagnosis"></p>
+    <button id="mg-share" class="mg-btn mg-btn-x" type="button">結果をXでシェア</button>
+    <button id="mg-again" class="mg-btn mg-btn-sub" type="button">もう一度遊ぶ</button>
+  </section>
+</main>
+
+<script>
+/* 部品：設定（作り直さない） */
+const MG_CONFIG = {
+  title: {{TITLE_JS}},
+  url: {{URL_JS}},
+  hashtag: {{TAG_JS}},
+  unit: "点"
+};
+</script>
+
+<script>
+/* 診断データ：ゲーム担当が中身を書く。{ min: この点数以上, label: 診断名, text: 診断文 } を min が小さい順に並べる */
+const MG_DIAGNOSES = [
+  { min: 0, label: "（診断名）", text: "（診断文）" }
+];
+</script>
+
+<script>
+/* 部品：本体（スタート・結果・シェア・診断・画面サイズ。作り直さない）
+   ゲーム側が使うもの：
+   - function mgOnStart(area) をゲーム側で定義する。スタートと「もう一度」のたびに呼ばれる。area は #mg-game 要素
+   - mgShowResult(score, diagnosis) をゲーム終了時に呼ぶ。score は数値、diagnosis は診断文の文字列（mgDiagnose(score).text でよい）
+   - mgDiagnose(score) でスコア帯に合う MG_DIAGNOSES の要素が返る
+   - mgFitCanvas(canvas) で canvas を #mg-game の大きさに合わせる（{ ctx, w, h } が返る） */
+function mgDiagnose(score) {
+  const list = (typeof MG_DIAGNOSES !== "undefined" && Array.isArray(MG_DIAGNOSES)) ? MG_DIAGNOSES.slice() : [];
+  list.sort(function (a, b) { return a.min - b.min; });
+  let hit = list[0] || { min: 0, label: "", text: "" };
+  for (const d of list) if (score >= d.min) hit = d;
+  return hit;
+}
+
+function mgShow(id) {
+  for (const s of ["mg-start", "mg-game", "mg-result"]) document.getElementById(s).hidden = (s !== id);
+}
+
+let mgLast = { score: 0, label: "", text: "" };
+
+function mgShowResult(score, diagnosis) {
+  const n = Math.round(Number(score) || 0);
+  const band = mgDiagnose(n);
+  let found = null;
+  if (typeof MG_DIAGNOSES !== "undefined" && Array.isArray(MG_DIAGNOSES)) {
+    found = MG_DIAGNOSES.find(function (d) { return d.text === diagnosis || d.label === diagnosis; }) || null;
+  }
+  const label = found ? found.label : band.label;
+  const text = (typeof diagnosis === "string" && diagnosis) ? (found && found.label === diagnosis ? found.text : diagnosis) : band.text;
+  mgLast = { score: n, label: label, text: text };
+  document.getElementById("mg-score").textContent = n + MG_CONFIG.unit;
+  document.getElementById("mg-label").textContent = label;
+  document.getElementById("mg-diagnosis").textContent = text;
+  mgShow("mg-result");
+}
+
+function mgShareText() {
+  const d = mgLast.label || (mgLast.text.length > 40 ? mgLast.text.slice(0, 40) + "…" : mgLast.text);
+  return MG_CONFIG.title + " " + mgLast.score + MG_CONFIG.unit + "「" + d + "」でした " + MG_CONFIG.hashtag;
+}
+
+function mgShareOnX() {
+  const intent = "https://twitter.com/intent/tweet?text=" + encodeURIComponent(mgShareText()) +
+    "&url=" + encodeURIComponent(MG_CONFIG.url);
+  window.open(intent, "_blank", "noopener");
+}
+
+function mgFitCanvas(canvas) {
+  const area = document.getElementById("mg-game");
+  const w = Math.max(200, Math.floor(area.clientWidth));
+  const h = Math.max(200, Math.floor(area.clientHeight || window.innerHeight * 0.8));
+  const r = window.devicePixelRatio || 1;
+  canvas.width = Math.round(w * r); canvas.height = Math.round(h * r);
+  canvas.style.width = w + "px"; canvas.style.height = h + "px"; canvas.style.display = "block";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  return { ctx: ctx, w: w, h: h };
+}
+
+function mgBegin() {
+  const area = document.getElementById("mg-game");
+  mgShow("mg-game");
+  if (typeof mgOnStart === "function") mgOnStart(area);
+}
+
+document.getElementById("mg-start-btn").addEventListener("click", mgBegin);
+document.getElementById("mg-again").addEventListener("click", mgBegin);
+document.getElementById("mg-share").addEventListener("click", mgShareOnX);
+</script>
+
+<script>
+// ゲーム部分ここから（function mgOnStart(area) を定義し、終わったら mgShowResult(score, diagnosis) を呼ぶ）
+
+// ゲーム部分ここまで
+</script>
+</body>
+</html>
