@@ -74,6 +74,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .btns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 12px 0 0; }
 .msg { margin: 10px 0 0; font-size: 14px; }
 .err { color: #C0392B; font-weight: bold; }
+.pre { white-space: pre-wrap; }
 .ok { color: #1E8449; font-weight: bold; }
 .note { background: #FFF3D6; border-left: 4px solid #E0A030; padding: 8px 12px; border-radius: 6px; font-size: 14px; margin: 10px 0 0; }
 .human { background: #FDE2DE; border-left: 4px solid #C0392B; }
@@ -88,6 +89,11 @@ ol.checks li .why { display: block; margin: 4px 0 0 1.6em; font-size: 13px; colo
 iframe.play { width: 100%; max-width: 420px; height: 720px; max-height: 80vh; border: 2px solid #3E2A1E; border-radius: 14px; background: #FFF; display: block; margin: 10px auto 0; }
 .preview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 @media (max-width: 600px) { .preview { grid-template-columns: 1fr; } }
+.ext { padding: 10px 12px; border: 1px dashed #CDB894; border-radius: 9px; }
+.ext-name { margin: 10px 0 4px; font-weight: bold; }
+.choices.ext-list { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 6px; }
+@media (max-width: 420px) { .choices.ext-list { grid-template-columns: 1fr; } }
+.ext-id { font-family: ui-monospace, Consolas, monospace; }
 .ogedit { margin: 12px 0 0; padding: 10px 12px; border: 1px dashed #CDB894; border-radius: 9px; }
 .ogedit label { margin-top: 8px; }
 .ogedit textarea { min-height: 0; }
@@ -133,6 +139,21 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     </div>
     <label>見た目の雰囲気</label>
     <div class="choices moods" id="f-mood"></div>
+    <label>拡張部品 <small>（有料noteの拡張部品ファイル .json を持っている場合）</small></label>
+    <div class="ext" id="ext-box">
+      <div class="btns" style="margin-top:0">
+        <button type="button" class="sub" id="b-ext-load">拡張部品を読み込む</button>
+        <button type="button" class="sub" id="b-ext-clear" hidden>読み込みを解除</button>
+        <input type="file" id="f-ext" accept=".json,application/json" hidden>
+      </div>
+      <p class="msg" id="m-ext" aria-live="polite"></p>
+      <div id="ext-info" hidden>
+        <p class="ext-name" id="o-ext-name"></p>
+        <p class="hint" style="margin-top:0">使う部品にチェックを入れてください。チェックした部品だけプロンプトに入ります。</p>
+        <div class="choices ext-list" id="o-ext-list"></div>
+      </div>
+      <p class="hint">部品ファイルはこのブラウザの中だけで読み取ります。どこにも送信しません。読み込んだ部品はこのブラウザに保存され、次に開いたときも使えます。</p>
+    </div>
     <div class="btns"><button type="button" id="b-prompt">プロンプトを作る</button></div>
     <p class="msg" id="m-input" aria-live="polite"></p>
   </section>
@@ -303,7 +324,83 @@ function readInput() {
     url: normUrl($("f-url").value),
     op: op,
     mood: (document.querySelector('input[name="mood"]:checked') || {}).value || MOOD_DEFAULT,
+    ext: selectedExt(),
   };
+}
+
+// ===== 拡張部品（有料noteの部品ファイルを読み込む。ファイルの中身はこのブラウザの中だけで扱い、どこにも送信しない） =====
+const EXT_KEY = "minigame-maker:ext";
+const EXT_MAX_BYTES = 1024 * 1024;
+const BASE_IDS = ["mg-app", "mg-start", "mg-start-btn", "mg-game", "mg-result", "mg-score", "mg-label", "mg-diagnosis", "mg-share", "mg-again"];
+let ext = { pack: null, selected: [] };
+const hasIdAttr = (html, id) => new RegExp("\\bid\\s*=\\s*[\"']?" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\"'\\s>]").test(html);
+// 部品ファイルの形を確かめる。おかしいところは全部理由にして返す
+function validatePack(obj) {
+  const why = [];
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return { why: ["中身が { } で囲まれた JSON のオブジェクトになっていません。"] };
+  if (typeof obj.name !== "string" || !obj.name.trim()) why.push("name（部品集の名前）がありません。");
+  if (!(typeof obj.version === "string" && obj.version.trim()) && typeof obj.version !== "number") why.push("version（バージョン）がありません。");
+  if (!Array.isArray(obj.parts) || !obj.parts.length) { why.push("parts（部品の一覧）がないか、空です。"); return { why: why }; }
+  const ids = new Set(); const parts = [];
+  obj.parts.forEach((p, i) => {
+    const at = "parts の " + (i + 1) + " 番目" + (p && typeof p.label === "string" ? "（" + p.label + "）" : "") + "：";
+    if (!p || typeof p !== "object") { why.push(at + "オブジェクトになっていません。"); return; }
+    const miss = ["id", "label", "description", "code", "prompt"].filter((k) => typeof p[k] !== "string" || !p[k].trim());
+    if (miss.length) { why.push(at + miss.join("・") + " がないか、文字列ではありません。"); return; }
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(p.id)) why.push(at + "id「" + p.id + "」は英字で始まる英数字・-・_ にしてください。");
+    else if (BASE_IDS.includes(p.id)) why.push(at + "id「" + p.id + "」は基本の部品と同じなので使えません。");
+    else if (ids.has(p.id)) why.push(at + "id「" + p.id + "」が重複しています。");
+    else if (!hasIdAttr(p.code, p.id)) why.push(at + "code の中に id=\"" + p.id + "\" の要素がありません（チェックで部品の有無を確かめられません）。");
+    ids.add(p.id);
+    parts.push({ id: p.id, label: p.label.trim(), description: p.description.trim(), code: p.code, prompt: p.prompt.trim() });
+  });
+  return why.length ? { why: why } : { why: [], pack: { name: obj.name.trim(), version: String(obj.version).trim(), parts: parts } };
+}
+function selectedExt() {
+  return ext.pack ? ext.pack.parts.filter((p) => ext.selected.includes(p.id)) : [];
+}
+function saveExt() {
+  try {
+    if (ext.pack) localStorage.setItem(EXT_KEY, JSON.stringify(ext)); else localStorage.removeItem(EXT_KEY);
+    return true;
+  } catch (e) { return false; }
+}
+function renderExt() {
+  $("ext-info").hidden = !ext.pack; $("b-ext-clear").hidden = !ext.pack;
+  const list = $("o-ext-list"); list.innerHTML = "";
+  if (!ext.pack) return;
+  $("o-ext-name").textContent = ext.pack.name + "（バージョン " + ext.pack.version + "）・" + ext.pack.parts.length + " 点";
+  for (const p of ext.pack.parts) {
+    const lb = document.createElement("label");
+    const ip = document.createElement("input"); ip.type = "checkbox"; ip.value = p.id; ip.checked = ext.selected.includes(p.id);
+    ip.addEventListener("change", () => {
+      ext.selected = Array.from(list.querySelectorAll("input:checked")).map((x) => x.value);
+      saveExt(); extChanged();
+    });
+    const sp = document.createElement("span");
+    const b = document.createElement("b"); b.textContent = p.label;
+    const sm = document.createElement("small"); sm.textContent = p.description;
+    const id = document.createElement("small"); id.className = "ext-id"; id.textContent = "id: " + p.id;
+    sp.append(b, sm, id); lb.append(ip, sp); list.append(lb);
+  }
+}
+// プロンプトを作ったあとに選び直したら、作り直しを促す
+function extChanged() {
+  if (!state.prompted) return;
+  const now = selectedExt().map((p) => p.id).join(","), used = (state.ext || []).map((p) => p.id).join(",");
+  const m = $("m-ext");
+  if (now !== used) { m.textContent = "拡張部品の選び方が、作ったプロンプトと違います。「プロンプトを作る」を押し直してください。"; m.className = "msg err"; }
+  else if (m.className === "msg err" && m.textContent.startsWith("拡張部品の選び方")) { m.textContent = ""; m.className = "msg"; }
+}
+function loadExt() {
+  try {
+    const d = JSON.parse(localStorage.getItem(EXT_KEY) || "null");
+    if (d && d.pack) {
+      const v = validatePack(d.pack);
+      if (v.pack) { ext.pack = v.pack; ext.selected = (Array.isArray(d.selected) ? d.selected : []).filter((id) => v.pack.parts.some((p) => p.id === id)); }
+    }
+  } catch (e) {}
+  renderExt();
 }
 // 種類数は 2〜12 の整数だけ通す（0 や 100、空欄でプロンプトが壊れないように）
 function kindsError() {
@@ -327,21 +424,38 @@ const jsStr = (s) => JSON.stringify(String(s)).replace(/</g, "\\u003c");
 function partsCode(inp) {
   const m = MOODS[inp.mood];
   const desc = inp.content.length > 110 ? inp.content.slice(0, 110) + "…" : inp.content;
-  return fill(PARTS, {
+  const base = fill(PARTS, {
     TITLE: escAttr(inp.title), DESC: escAttr(desc), URL: escAttr(inp.url),
     HOWTO: escAttr("操作：" + (OPS[inp.op].startHowto || OPS[inp.op].howto) + "\nスタートを押すと始まります。"),
     BG: m.bg, TEXT: m.text, SUB: m.sub, ACCENT: m.accent, ACCENT_TEXT: m.accentText, XBG: m.xbg, XTEXT: m.xtext,
     TITLE_JS: jsStr(inp.title), URL_JS: jsStr(inp.url), TAG_JS: jsStr(inp.tag),
   });
+  // 選んだ拡張部品のコードは、部品本体のあと・ゲーム部分の前に入れる
+  const ext = inp.ext || [];
+  if (!ext.length) return base;
+  const at = base.indexOf(GAME_SCRIPT_START);
+  const add = ext.map((p) => p.code.replace(/\s+$/, "") + "\n\n").join("");
+  return at < 0 ? base : base.slice(0, at) + add + base.slice(at);
 }
+const GAME_SCRIPT_START = "<script>\n// ゲーム部分ここから";
 function makePrompt(inp) {
-  return fill(PROMPT_TEMPLATE, {
+  let pr = fill(PROMPT_TEMPLATE, {
     "操作の指示": OPS[inp.op].rule, "雰囲気": inp.mood + "（" + MOODS[inp.mood].rule + "）", "タイトル": inp.title, "内容": inp.content || "おまかせ",
     "種類数": inp.kinds, "タグ": inp.tag || "なし", "公開先URL": inp.url, "部品コード": partsCode(inp),
   });
+  const ext = inp.ext || [];
+  if (ext.length) {
+    const block = "拡張部品（部品コードの中に入っています。作り直さないでください）：\n" +
+      ext.map((p) => "- " + p.label + "（id=\"" + p.id + "\"）：" + p.prompt.replace(/\s*\n\s*/g, " ")).join("\n") + "\n\n";
+    const at = pr.indexOf("作るゲーム：\n");
+    pr = pr.slice(0, at) + block + pr.slice(at);
+  }
+  return pr;
 }
-function makeReadme(inp) {
-  return fill(README_TEMPLATE, { "タイトル": inp.title, "内容": inp.content, "操作": OPS[inp.op].howto, "公開先URL": inp.url || "（未入力）" });
+function makeReadme(inp, ext) {
+  let md = fill(README_TEMPLATE, { "タイトル": inp.title, "内容": inp.content, "操作": OPS[inp.op].howto, "公開先URL": inp.url || "（未入力）" });
+  if (ext && ext.length) md += "\n## 拡張部品\n" + ext.map((p) => "- " + p.label + (p.description ? "：" + p.description : "")).join("\n");
+  return md;
 }
 
 // ===== 保存 =====
@@ -529,6 +643,15 @@ function check9(html) {
   return why.slice(0, 8);
 }
 
+// 選んだ拡張部品が残っているか（id の要素があるか）。選んでいなければ合格
+function check10(html, sel) {
+  const why = [];
+  for (const p of sel || []) {
+    if (!hasIdAttr(html, p.id)) why.push('拡張部品「' + p.label + '」の id="' + p.id + '" がありません（部品を作り直さず残してください）。');
+  }
+  return why;
+}
+
 // ===== og.png（canvas で作る） =====
 const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif';
 function wrapText(ctx, text, maxW) {
@@ -690,7 +813,8 @@ $("b-prompt").addEventListener("click", async () => {
   if (ke) { m.textContent = ke + "。直してから「プロンプトを作る」を押してください。"; m.className = "msg err"; $("f-kinds").focus(); return; }
   m.textContent = inp.url ? "" : "公開先URLが空です。og:image とシェアのURLが入らないので、分かっていれば入れてください。";
   m.className = inp.url ? "msg" : "msg err";
-  state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: true };
+  // このプロンプトに入れた拡張部品（チェック10・README・書き直し用プロンプトに使う）
+  state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: true, ext: inp.ext.map((p) => ({ id: p.id, label: p.label, description: p.description })) };
   $("o-rewrites").textContent = "0";
   $("sec-prompt").hidden = false; $("sec-check").hidden = false;
   // 前のプロンプトとその結果（2. のプロンプト、3. の貼ったHTML・チェック結果・書き直し、動作テスト・zip）はすぐ空にする
@@ -704,6 +828,7 @@ $("b-prompt").addEventListener("click", async () => {
   await new Promise((r) => setTimeout(r, 350));
   $("b-prompt").disabled = false; $("b-copy-prompt").disabled = false;
   $("o-prompt").value = makePrompt(inp); $("m-copy-prompt").textContent = "";
+  extChanged();
   save();
   $("sec-prompt").scrollIntoView({ behavior: "smooth", block: "start" });
 });
@@ -722,8 +847,8 @@ $("b-paste").addEventListener("click", async () => {
   catch (e) { $("m-extract").textContent = "クリップボードを読めない環境です。欄に直接貼ってください。"; $("m-extract").className = "msg err"; }
 });
 
-const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない"];
-const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8]; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
+const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない", "選んだ拡張部品が残っている"];
+const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8, 9]; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
 
 $("b-check").addEventListener("click", async () => {
   const inp = readInput();
@@ -753,8 +878,8 @@ $("b-check").addEventListener("click", async () => {
   if (state.lastFailed && state.lastHtml && html !== state.lastHtml) state.rewrites = Math.min(MAX_REWRITES, state.rewrites + 1);
 
   const og = await makeOg(inp);
-  const readme = makeReadme(inp);
-  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html)];
+  const readme = makeReadme(inp, state.ext);
+  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html), check10(html, state.ext)];
   checkCount++;
   renderChecks(res, new Date().toLocaleTimeString("ja-JP"));
   const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w.length);
@@ -767,7 +892,7 @@ $("b-check").addEventListener("click", async () => {
     if (state.rewrites >= MAX_REWRITES) $("box-human").hidden = false;
     {
       const reasons = gameFails.map(([i, w]) => (i + 1) + ". " + CHECK_NAMES[i] + "\n" + w.map((x) => "  - " + x).join("\n")).join("\n");
-      $("o-rewrite").value = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": reasons });
+      $("o-rewrite").value = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": reasons }).replace("部品（mg-start、mg-result、mg-share、OGPタグ）", "部品（mg-start、mg-result、mg-share、" + (state.ext || []).map((p) => p.id + "、").join("") + "OGPタグ）");
       $("m-copy-rewrite").textContent = "";
       $("box-rewrite").hidden = false;
     }
@@ -799,7 +924,7 @@ function renderChecks(res, time) {
   const allPass = res.every((w) => !w.length);
   const passN = res.filter((w) => !w.length).length;
   const mc = $("m-checked");
-  mc.textContent = checkCount + "回目のチェック（" + time + "）：9項目中 " + passN + " 項目合格" + (allPass ? "" : "、" + (9 - passN) + " 項目不合格");
+  mc.textContent = checkCount + "回目のチェック（" + time + "）：" + res.length + "項目中 " + passN + " 項目合格" + (allPass ? "" : "、" + (res.length - passN) + " 項目不合格");
   mc.className = "msg checked " + (allPass ? "ok" : "err");
 }
 function showOg(og) {
@@ -840,6 +965,34 @@ for (const id of ["f-og-title", "f-og-desc", "f-og-foot"]) {
 $("b-og-reset").addEventListener("click", () => {
   state.ogText = null; save();
   fillOgFields(readInput()); clearTimeout(ogTimer); redrawOg();
+});
+
+// ===== 拡張部品の読み込み・解除 =====
+$("b-ext-load").addEventListener("click", () => $("f-ext").click());
+$("f-ext").addEventListener("change", async () => {
+  const f = $("f-ext").files[0]; $("f-ext").value = "";
+  if (!f) return;
+  const m = $("m-ext");
+  const fail = (why) => { m.textContent = "読み込めませんでした（" + f.name + "）：\n" + why.map((w) => "・" + w).join("\n"); m.className = "msg err pre"; };
+  if (f.size > EXT_MAX_BYTES) return fail(["ファイルが大きすぎます（" + (f.size / 1024).toFixed(0) + "KB。上限 1MB）。"]);
+  let text = "";
+  try { text = await f.text(); } catch (e) { return fail(["ファイルを読めませんでした。"]); }
+  let obj;
+  try { obj = JSON.parse(text.replace(/^﻿/, "")); }
+  catch (e) { return fail(["JSON の形式になっていません（" + e.message + "）。拡張部品ファイル（.json）を選んでください。"]); }
+  const v = validatePack(obj);
+  if (!v.pack) return fail(v.why);
+  ext = { pack: v.pack, selected: [] };
+  const saved = saveExt();
+  renderExt();
+  m.textContent = "「" + v.pack.name + "」を読み込みました（" + v.pack.parts.length + " 点）。" + (saved ? "" : "ただし、このブラウザに保存できなかったので、次に開いたときは読み込み直してください。");
+  m.className = saved ? "msg ok" : "msg err";
+  extChanged();
+});
+$("b-ext-clear").addEventListener("click", () => {
+  ext = { pack: null, selected: [] }; saveExt(); renderExt();
+  $("m-ext").textContent = "拡張部品の読み込みを解除しました。"; $("m-ext").className = "msg";
+  extChanged();
 });
 
 $("b-reload").addEventListener("click", () => { if (current.html) $("o-play").srcdoc = current.html + "\n<!-- " + Date.now() + " -->"; });
@@ -890,6 +1043,7 @@ const MOOD_KEYS = { "明るくシンプル": "plain", "ポップでカラフル"
   }
 })();
 load();
+loadExt();
 showKindsError();
 setStep(1);
 if (state.prompted && $("f-title").value.trim()) {
