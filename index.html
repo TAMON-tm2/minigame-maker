@@ -84,6 +84,8 @@ ol.checks li { padding: 8px 10px; border-bottom: 1px dashed #E8D9BF; }
 ol.checks li .mark { display: inline-block; width: 1.6em; font-weight: bold; }
 ol.checks li.pass .mark { color: #1E8449; }
 ol.checks li.fail .mark { color: #C0392B; }
+ol.checks li.skip .mark { color: #9A8A78; }
+ol.checks li .note2 { display: block; margin: 4px 0 0 1.6em; font-size: 13px; color: #7A6450; }
 ol.checks li .why { display: block; margin: 4px 0 0 1.6em; font-size: 13px; color: #7A3B2E; white-space: pre-wrap; word-break: break-all; }
 .count { font-weight: bold; }
 .checked { font-weight: bold; }
@@ -263,7 +265,7 @@ const PROMPT_TEMPLATE = `あなたはブラウザで動くミニゲームを作�
 
 下の部品（スタート画面、結果画面、シェアボタン、OGPタグ、画面サイズ調整、診断の仕組み）は完成済みです。作り直さないでください。
 あなたが作るのは、ゲーム部分と、診断データ MG_DIAGNOSES の中身だけです。
-ゲームが終わったら mgShowResult(score, diagnosis) を呼んでください。
+ゲームが終わったら（最後の回答や操作の直後に）mgShowResult(score, diagnosis) を呼んでください。
 
 出すものは index.html の中身だけです。説明文・前置き・コードブロックの囲みは付けないでください。
 
@@ -275,6 +277,8 @@ const PROMPT_TEMPLATE = `あなたはブラウザで動くミニゲームを作�
 - 日本語で表示する
 - 見た目の雰囲気：{{雰囲気}}
 - URLはMarkdownリンク形式にせず、URLだけを書いてください
+- 結果表示を先に行い、自己ベスト・レアリティ・結果カードなど任意の部品はその後に呼ぶ。任意の部品でエラーが起きても結果画面は表示されること（任意の部品の呼び出しは try/catch で囲む）
+- localStorage の読み書きは try/catch で囲む（使えない環境でも止まらないように）
 
 作るゲーム：
 - タイトル：{{タイトル}}
@@ -695,8 +699,27 @@ function partsCode(inp) {
   const ext = inp.ext || [];
   if (!ext.length) return base;
   const at = base.indexOf(GAME_SCRIPT_START);
-  const add = ext.map((p) => p.code.replace(/\s+$/, "") + "\n\n").join("");
+  const add = ext.map((p) => p.code.replace(/\s+$/, "") + "\n\n").join("") + guardScript(partFuncNames(ext));
   return at < 0 ? base : base.slice(0, at) + add + base.slice(at);
+}
+// 拡張部品の安全装置：部品の関数を try/catch で包み、部品の中で例外が起きても外に出さない
+// （動作テストのサンドボックスでは localStorage が使えないなど、部品が例外を出しても結果画面を止めないため）
+const GUARD_MARK = "部品：拡張部品の安全装置";
+const BASE_FUNCS = ["mgDiagnose", "mgShow", "mgShowResult", "mgShareText", "mgShareOnX", "mgFitCanvas", "mgBegin", "mgOnStart"];
+function partFuncNames(ext) {
+  const names = [];
+  for (const p of ext) {
+    const re = /\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g; let m;
+    while ((m = re.exec(p.code))) if (!BASE_FUNCS.includes(m[1]) && !names.includes(m[1])) names.push(m[1]);
+  }
+  return names;
+}
+function guardScript(names) {
+  return "<script>\n/* " + GUARD_MARK + "（作り直さない）。拡張部品の関数でエラーが起きても外に出さず、結果画面を止めない */\n" +
+    "(function () {\n  " + JSON.stringify(names) + ".forEach(function (k) {\n" +
+    "    var f = window[k];\n    if (typeof f !== \"function\") return;\n" +
+    "    window[k] = function () { try { return f.apply(this, arguments); } catch (e) { if (window.console) console.warn(\"拡張部品 \" + k + \" でエラー：\", e); } };\n" +
+    "  });\n})();\n<\/script>\n\n";
 }
 const GAME_SCRIPT_START = "<script>\n// ゲーム部分ここから";
 function makePrompt(inp) {
@@ -707,7 +730,8 @@ function makePrompt(inp) {
   const ext = inp.ext || [];
   if (ext.length) {
     const block = "拡張部品（部品コードの中に入っています。作り直さないでください）：\n" +
-      ext.map((p) => "- " + p.label + "（id=\"" + p.id + "\"）：" + p.prompt.replace(/\s*\n\s*/g, " ")).join("\n") + "\n\n";
+      ext.map((p) => "- " + p.label + "（id=\"" + p.id + "\"）：" + p.prompt.replace(/\s*\n\s*/g, " ")).join("\n") + "\n" +
+      "- 拡張部品の関数は、結果表示 mgShowResult を先に行ってから呼ぶこと。拡張部品でエラーが起きても結果画面は表示されること\n\n";
     const at = pr.indexOf("作るゲーム：\n");
     pr = pr.slice(0, at) + block + pr.slice(at);
   }
@@ -897,14 +921,21 @@ function check6(html) {
 // ===== Markdownリンク形式のURL =====
 // 無料チャットが URL を [https://…](https://…) に書き換えて返すことがある。
 // 表示文字と URL が同じものだけ、HTML 全体で URL だけに直す（[こちら](https://…) のような普通のリンク文は直さず、チェック9で落とす）
-const RE_MD = /\[([^\]\n]*)\]\(\s*(https?:\/\/[^\s)]*)\s*\)/g;
+const RE_MD = /\[([^\]\n]*)\]\(\s*<?(https?:\/\/[^\s)>]*)>?(?:\s+"[^"\n]*")?\s*\)/g;
 const RE_MD_ENC = /%5B((?:(?!%5D)[^\s"'<>&])*)%5D(?:%28|\()(https?%3A%2F%2F(?:(?!%29)[^\s"'<>&)])*)(?:%29|\))/gi; // URL エンコードされた形（シェアボタンの intent URL の中など）
 function decodeSafe(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+const urlKey = (u) => decodeSafe(u).trim().replace(/^<|>$/g, "").replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "").toLowerCase();
+// 直すときは、表示文字が http で始まっていれば表示文字（生成AIが書いた URL）、そうでなければリンク先を使う
+function mdFix(text, url, enc) {
+  const t = text.trim();
+  if (!t || urlKey(t) !== urlKey(url)) return null;
+  return /^https?:\/\//i.test(enc ? decodeSafe(t) : t) ? t : url;
+}
 function fixMdUrls(html) {
   let count = 0;
   const out = html
-    .replace(RE_MD, (m, text, url) => (text.trim() === url ? (count++, url) : m))
-    .replace(RE_MD_ENC, (m, text, url) => (decodeSafe(text).trim() === decodeSafe(url) ? (count++, url) : m));
+    .replace(RE_MD, (m, text, url) => { const r = mdFix(text, url, false); return r === null ? m : (count++, r); })
+    .replace(RE_MD_ENC, (m, text, url) => { const r = mdFix(text, url, true); return r === null ? m : (count++, r); });
   return { html: out, count: count };
 }
 function check9(html) {
@@ -913,6 +944,18 @@ function check9(html) {
   while ((m = re.exec(html))) why.push(lineOf(html, m.index) + "行目：Markdownリンク形式「" + snippet(m[0]) + "」が残っています。[表示](URL) の形にせず、URL だけを書いてください。");
   const re2 = new RegExp(RE_MD_ENC.source, "gi");
   while ((m = re2.exec(html))) why.push(lineOf(html, m.index) + "行目：URLエンコードされたMarkdownリンク形式「" + snippet(decodeSafe(m[0])) + "」が残っています。URL だけにしてください。");
+  const plain = (v) => !v || /^https?:\/\/[^\s\[\]()<>"'`]+$/.test(v.trim());
+  const reMeta = /<meta\b[^>]*\b(?:property|name)\s*=\s*["']?(og:url|og:image|twitter:image)(?=["'\s>])[^>]*>/gi;
+  while ((m = reMeta.exec(html))) {
+    const c = /\bcontent\s*=\s*("([^"]*)"|'([^']*)')/i.exec(m[0]);
+    const v = c ? (c[2] !== undefined ? c[2] : c[3]) : "";
+    if (!plain(v)) why.push(lineOf(html, m.index) + "行目：" + m[1] + " の値が URL だけになっていません「" + snippet(v) + "」。URL だけを書いてください。");
+  }
+  const cfg = /\bMG_CONFIG\s*=\s*\{[\s\S]*?\burl\s*:\s*("((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')/.exec(html);
+  if (cfg) {
+    const v = cfg[2] !== undefined ? cfg[2] : cfg[3];
+    if (!plain(v)) why.push(lineOf(html, cfg.index) + "行目：シェアに使う URL（MG_CONFIG の url）が URL だけになっていません「" + snippet(v) + "」。URL だけを書いてください。");
+  }
   return why.slice(0, 8);
 }
 
@@ -922,6 +965,7 @@ function check10(html, sel) {
   for (const p of sel || []) {
     if (!hasIdAttr(html, p.id)) why.push('拡張部品「' + p.label + '」の id="' + p.id + '" がありません（部品を作り直さず残してください）。');
   }
+  if ((sel || []).length && html.indexOf(GUARD_MARK) < 0) why.push("「" + GUARD_MARK + "」の script がありません（部品を作り直さず残してください）。");
   return why;
 }
 
@@ -946,6 +990,117 @@ function check11(html) {
     }
   }
   return why.slice(0, 8);
+}
+
+// ===== 自動テスト（チェック12）：動作テストと同じサンドボックスで選択肢ボタンを最大20回押し、結果画面 mg-result が出るかを見る =====
+// ドラッグの型や、選択肢ボタンが2つ以上ない型（タップの的やゲージなど）は自動で進められないので対象外
+const AUTO_MAX = 20;
+const AUTO_LIMIT_SEC = 70;
+const AUTO_NO_RESULT = "最後まで進んでも結果画面が表示されません。最後の回答直後に結果表示の関数を呼んでください";
+// 見えない iframe の中だけで動かすスクリプト（貼られた HTML の最後に足す。動作テストと zip には入れない）
+function autoRunner(T, MAX, LIMIT) {
+  var t0 = Date.now(), clicks = 0, maxBtns = 0, lastChange = Date.now(), lastClick = 0, errs = [], done = false;
+  function post(o) { o.mgAuto = T; try { parent.postMessage(o, "*"); } catch (e) {} }
+  function addErr(x) { x = String(x || "エラー"); if (errs.length < 3 && errs.indexOf(x) < 0) errs.push(x); }
+  window.addEventListener("error", function (e) { addErr(e.message || e.error); });
+  window.addEventListener("unhandledrejection", function (e) { addErr(e.reason && e.reason.message || e.reason); });
+  function shown(el) {
+    if (!el || el.closest("[hidden]")) return false;
+    var st = getComputedStyle(el); if (st.display === "none" || st.visibility === "hidden") return false;
+    var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+  }
+  function resultShown() { var r = document.getElementById("mg-result"); return !!r && !r.hidden && getComputedStyle(r).display !== "none"; }
+  function choices() {
+    var g = document.getElementById("mg-game"); if (!g || g.hidden) return [];
+    return Array.prototype.filter.call(g.querySelectorAll("button, input[type=button], input[type=submit], [role=button]"), function (b) { return !b.disabled && shown(b); });
+  }
+  function press(b) {
+    var r = b.getBoundingClientRect();
+    var o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    var po = { bubbles: true, cancelable: true, view: window, clientX: o.clientX, clientY: o.clientY, button: 0, pointerId: 1, isPrimary: true, pointerType: "mouse" };
+    try { b.dispatchEvent(new PointerEvent("pointerdown", po)); } catch (e) {}
+    try { b.dispatchEvent(new MouseEvent("mousedown", o)); } catch (e) {}
+    try { b.dispatchEvent(new PointerEvent("pointerup", po)); } catch (e) {}
+    try { b.dispatchEvent(new MouseEvent("mouseup", o)); } catch (e) {}
+    try { b.click(); } catch (e) { addErr(e && e.message); }
+  }
+  function finish(status, why) { if (done) return; done = true; post({ type: "done", status: status, why: why, clicks: clicks, maxBtns: maxBtns, errs: errs }); }
+  function judge(why) { if (resultShown()) return finish("pass"); if (maxBtns < 2) return finish("skip", maxBtns ? "one" : "none"); finish("fail", why); }
+  function step() {
+    if (done) return;
+    if (resultShown()) return finish("pass");
+    var now = Date.now();
+    if (now - t0 > LIMIT * 1000) return judge("time");
+    var bs = choices();
+    if (bs.length > maxBtns) maxBtns = bs.length;
+    if (!maxBtns && now - t0 > 3000) return finish("skip", "none");
+    if (clicks >= MAX && maxBtns < 2) return judge("max");
+    if (clicks < MAX && bs.length && now - lastClick >= 350) {
+      press(bs[clicks % bs.length]); clicks++; lastClick = now; lastChange = now;
+      post({ type: "progress", clicks: clicks });
+    } else if (now - lastChange > 3000 && now - lastClick > 3000) {
+      return judge(clicks >= MAX ? "max" : "stuck"); // 3秒なにも変わらない：止まっている
+    }
+    setTimeout(step, 100);
+  }
+  new MutationObserver(function () { lastChange = Date.now(); }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+  function begin() {
+    var s = document.getElementById("mg-start-btn");
+    if (!s) return finish("skip", "nostart");
+    press(s); setTimeout(step, 400);
+  }
+  if (document.readyState === "complete") setTimeout(begin, 200); else window.addEventListener("load", function () { setTimeout(begin, 200); });
+}
+function withAutoRunner(html, token) {
+  const sc = "<script>(" + autoRunner.toString() + ")(" + JSON.stringify(token) + ", " + AUTO_MAX + ", " + AUTO_LIMIT_SEC + ");<\/script>";
+  const i = html.toLowerCase().lastIndexOf("</body");
+  return i < 0 ? html + sc : html.slice(0, i) + sc + html.slice(i);
+}
+let autoFrame = null;
+function stopAuto() { if (autoFrame) { autoFrame.cleanup(); autoFrame = null; } }
+function autoPlay(html, op, onProgress) {
+  stopAuto();
+  if (op === "ドラッグ") return Promise.resolve({ status: "skip", why: "drag" });
+  return new Promise((resolve) => {
+    const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const fr = document.createElement("iframe");
+    fr.setAttribute("sandbox", "allow-scripts"); fr.title = "自動テスト"; fr.setAttribute("aria-hidden", "true"); fr.tabIndex = -1;
+    // 画面の中に置く（画面の外だと描画が止まるブラウザがある）。見えず、押せないようにする
+    fr.style.cssText = "position:fixed;right:0;bottom:0;width:390px;height:700px;border:0;opacity:0;pointer-events:none;z-index:-1";
+    const onMsg = (e) => {
+      const d = e.data;
+      if (e.source !== fr.contentWindow || !d || d.mgAuto !== token) return;
+      if (d.type === "progress") { if (onProgress) onProgress(d.clicks); return; }
+      if (d.type === "done") { end({ status: d.status, why: d.why, clicks: d.clicks, errs: Array.isArray(d.errs) ? d.errs.map(String) : [] }); }
+    };
+    const timer = setTimeout(() => end({ status: "skip", why: "timeout" }), (AUTO_LIMIT_SEC + 10) * 1000);
+    let ended = false;
+    function cleanup() { clearTimeout(timer); window.removeEventListener("message", onMsg); fr.remove(); }
+    function end(r) { if (ended) return; ended = true; cleanup(); if (autoFrame && autoFrame.fr === fr) autoFrame = null; resolve(r); }
+    autoFrame = { fr: fr, cleanup: () => end({ status: "stopped" }) };
+    window.addEventListener("message", onMsg);
+    fr.srcdoc = withAutoRunner(html, token);
+    document.body.append(fr);
+  });
+}
+// 自動テストの結果 → チェック12の理由（落ちたとき）と、一覧に出す補足
+function autoResult(a) {
+  if (!a) return { why: null, note: "未実施：1.（HTMLとして読める）と4.（部品が残っている）が通ってから自動で試します" };
+  if (a.status === "pass") return { why: [], note: "自動テスト：選択肢ボタンを " + a.clicks + " 回押して、結果画面が出ました" };
+  if (a.status === "fail") {
+    const why = [AUTO_NO_RESULT];
+    why.push(a.why === "max" ? "選択肢ボタンを " + AUTO_MAX + " 回押しても結果画面が出ませんでした。" : a.why === "time" ? AUTO_LIMIT_SEC + " 秒たっても結果画面が出ませんでした。" : "選択肢ボタンを " + a.clicks + " 回押したところで止まり、結果画面が出ませんでした。");
+    if (a.errs && a.errs.length) why.push("そのとき出たエラー：" + a.errs.join(" ／ ") + "（拡張部品や localStorage でエラーが起きても結果画面が出るように、結果表示を先に行い、任意の部品は try/catch で囲んでください）");
+    return { why: why, note: "" };
+  }
+  const notes = {
+    drag: "対象外：ドラッグ操作の型は自動で進められません。4. の動作テストで遊んで確かめてください",
+    none: "対象外：選択肢ボタンがない型は自動で進められません。4. の動作テストで遊んで確かめてください",
+    one: "対象外：選択肢ボタンが2つ以上ない型（タップの的やゲージなど）は自動で進められません。4. の動作テストで遊んで確かめてください",
+    nostart: "対象外：スタートボタンがありません",
+    timeout: "判定できませんでした（時間内に終わりませんでした）。4. の動作テストで遊んで確かめてください",
+  };
+  return { why: [], note: notes[a.why] || "判定できませんでした。4. の動作テストで遊んで確かめてください" };
 }
 
 // ===== og.png（canvas で作る） =====
@@ -1130,6 +1285,7 @@ $("b-prompt").addEventListener("click", async () => {
 });
 let checkCount = 0;
 function clearResults() {
+  checkRun++; stopAuto();
   $("o-checks").innerHTML = ""; $("m-extract").textContent = ""; $("m-checked").textContent = "";
   $("box-rewrite").hidden = true; $("box-human").hidden = true; $("o-rewrite").value = ""; $("m-copy-rewrite").textContent = "";
   $("sec-play").hidden = true; $("sec-zip").hidden = true; $("o-play").removeAttribute("srcdoc");
@@ -1143,8 +1299,9 @@ $("b-paste").addEventListener("click", async () => {
   catch (e) { $("m-extract").textContent = "クリップボードを読めない環境です。欄に直接貼ってください。"; $("m-extract").className = "msg err"; }
 });
 
-const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない", "選んだ拡張部品が残っている", "説明文・metaタグが1行"];
-const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8, 9, 10]; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
+const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない", "選んだ拡張部品が残っている", "説明文・metaタグが1行", "最後まで進めて結果画面が出る（自動テスト）"];
+const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8, 9, 10, 11];
+let checkRun = 0; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
 
 $("b-check").addEventListener("click", async () => {
   const inp = readInput();
@@ -1176,10 +1333,25 @@ $("b-check").addEventListener("click", async () => {
   const og = await makeOg(inp);
   const readme = makeReadme(inp, state.ext);
   const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html), check10(html, state.ext), check11(html)];
+  // チェック12（自動テスト）：HTMLとして読めて部品が残っていれば、見えない iframe で動かして試す（ほかの項目が落ちていても試し、書き直しの理由をまとめて出す）
+  const run = ++checkRun;
+  let auto = null;
+  if (!res[0].length && !res[3].length) {
+    const t0 = Date.now(), mc = $("m-checked");
+    const show = (n) => { const el = Math.round((Date.now() - t0) / 1000); mc.textContent = "自動テスト中：スタートを押して、選択肢ボタンを自動で押しています（" + n + " / " + AUTO_MAX + " 回・経過 " + el + " 秒・長くても残り約 " + Math.max(1, AUTO_LIMIT_SEC - el) + " 秒）"; mc.className = "msg checked"; };
+    show(0);
+    const tick = setInterval(() => show(lastN), 1000); let lastN = 0;
+    $("b-check").disabled = true;
+    auto = await autoPlay(html, inp.op, (n) => { lastN = n; show(n); });
+    clearInterval(tick); $("b-check").disabled = false;
+    if (run !== checkRun || auto.status === "stopped") return; // 途中で作り直した・もう一度チェックした
+  }
+  const ar = autoResult(auto);
+  res.push(ar.why);
   checkCount++;
-  renderChecks(res, new Date().toLocaleTimeString("ja-JP"));
-  const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w.length);
-  const allPass = res.every((w) => !w.length);
+  renderChecks(res, new Date().toLocaleTimeString("ja-JP"), { 11: ar.note });
+  const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w && w.length);
+  const allPass = res.every((w) => w && !w.length);
   state.lastHtml = html; state.lastFailed = gameFails.length > 0;
   $("o-rewrites").textContent = String(state.rewrites);
 
@@ -1208,19 +1380,23 @@ $("b-check").addEventListener("click", async () => {
   save();
 });
 
-function renderChecks(res, time) {
+// res の要素：[] は合格、理由の配列は不合格、null は未実施。notes は一覧に出す補足
+function renderChecks(res, time, notes) {
   const list = $("o-checks"); list.innerHTML = "";
   res.forEach((why, i) => {
-    const li = document.createElement("li"); li.className = why.length ? "fail" : "pass";
-    const mark = document.createElement("span"); mark.className = "mark"; mark.textContent = why.length ? "✗" : "✓";
+    const li = document.createElement("li"); li.className = why === null ? "skip" : why.length ? "fail" : "pass";
+    const mark = document.createElement("span"); mark.className = "mark"; mark.textContent = why === null ? "–" : why.length ? "✗" : "✓";
     li.append(mark, (i + 1) + ". " + CHECK_NAMES[i]);
-    if (why.length) { const w = document.createElement("span"); w.className = "why"; w.textContent = why.join("\n"); li.append(w); }
+    if (why && why.length) { const w = document.createElement("span"); w.className = "why"; w.textContent = why.join("\n"); li.append(w); }
+    if (notes && notes[i]) { const n = document.createElement("span"); n.className = "note2"; n.textContent = notes[i]; li.append(n); }
     list.append(li);
   });
-  const allPass = res.every((w) => !w.length);
-  const passN = res.filter((w) => !w.length).length;
+  const passN = res.filter((w) => w && !w.length).length;
+  const failN = res.filter((w) => w && w.length).length;
+  const skipN = res.length - passN - failN;
+  const allPass = !failN && !skipN;
   const mc = $("m-checked");
-  mc.textContent = checkCount + "回目のチェック（" + time + "）：" + res.length + "項目中 " + passN + " 項目合格" + (allPass ? "" : "、" + (res.length - passN) + " 項目不合格");
+  mc.textContent = checkCount + "回目のチェック（" + time + "）：" + res.length + "項目中 " + passN + " 項目合格" + (failN ? "、" + failN + " 項目不合格" : "") + (skipN ? "、" + skipN + " 項目未実施" : "");
   mc.className = "msg checked " + (allPass ? "ok" : "err");
 }
 function showOg(og) {
