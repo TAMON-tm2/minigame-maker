@@ -154,7 +154,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <label for="f-desc">説明文（シェア時のカードに出る短い文） <small>（1行、60字以内が目安。空欄なら内容の最初の1文を使います）</small></label>
     <input type="text" id="f-desc" aria-describedby="m-desc">
     <p class="hint" id="m-desc" aria-live="polite"></p>
-    <div class="row">
+    <div class="row" id="row-kinds">
       <div>
         <label for="f-kinds">診断・評価の種類数</label>
         <input type="number" id="f-kinds" min="2" max="12" value="8" aria-describedby="h-kinds">
@@ -168,7 +168,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     </div>
     <label for="f-url">公開先URL <small>（例：https://ユーザー名.github.io/リポジトリ名/）</small></label>
     <input type="url" id="f-url" placeholder="https://tamon-tm2.github.io/waribashi/">
-    <label>操作</label>
+    <label id="l-op">操作</label>
     <div class="choices" id="f-op">
       <label><input type="radio" name="op" value="適宜判断" checked><span><b>適宜判断</b><small>ゲームの内容に合わせて生成AIが選ぶ</small></span></label>
       <label><input type="radio" name="op" value="クリック"><span><b>クリック</b><small>押す操作だけ。スマホのタップも含む</small></span></label>
@@ -176,7 +176,16 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     </div>
     <label>見た目の雰囲気</label>
     <div class="choices moods" id="f-mood"></div>
-    <label>拡張部品 <small>（有料noteの拡張部品ファイル .json を持っている場合）</small></label>
+    <div class="ext" id="game-box" hidden>
+      <b id="o-game-name"></b> <small>（読み込んだテンプレートの型で決まる設定です）</small>
+      <div id="o-game-settings"></div>
+      <div id="o-game-options-box" hidden>
+        <label>追加機能の部品 <small>（チェックした部品だけプロンプトに入り、自動テストで動きを確かめます）</small></label>
+        <div class="choices ext-list" id="o-game-options"></div>
+      </div>
+      <p class="hint" id="o-game-frame"></p>
+    </div>
+    <label id="l-ext">拡張部品 <small>（有料noteの拡張部品ファイル .json を持っている場合）</small></label>
     <div class="ext" id="ext-box">
       <div class="btns" style="margin-top:0">
         <button type="button" class="sub" id="b-ext-load">拡張部品を読み込む</button>
@@ -308,6 +317,66 @@ const README_TEMPLATE = `# {{タイトル}}
 2. Settings > Pages で公開する
 3. 公開URLが {{公開先URL}} と違う場合は、index.html の og:image とシェア文のURLを合わせる`;
 
+// ===== テンプレートの型（template.game）で使う文面 =====
+// frame "free"：部品（スタート画面・結果画面・シェア）を使わず、型の条件どおりの画面を1ファイルで作ってもらう
+const FORMAT_SKELETON = `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>（タイトル）</title>
+<style>
+（CSS をすべてここに）
+</style>
+</head>
+<body>
+（画面の HTML）
+<script>
+（JavaScript をすべてここに）
+<\/script>
+</body>
+</html>`;
+const FREE_PROMPT_TEMPLATE = `あなたは{{役割}}を作る担当です。
+
+【出力の形（いちばん大事）】
+- 出すのは index.html 1ファイルの全文だけです。1つのコードブロックに、<!DOCTYPE html> から </html> まで丸ごと入れてください
+- CSS は <style> の中、JavaScript は <script> の中に入れて、1ファイルにまとめる。HTML・CSS・JavaScript を別々のコードブロックやファイルに分けない
+- 「…省略…」「以下同様」などで省略しない。長くなっても最後の </html> まで出す
+- 形は次のとおり：
+${FORMAT_SKELETON}
+
+作るゲーム：
+- タイトル：{{タイトル}}（<title> と画面の見出しに使う）
+{{設定}}{{内容}}- 見た目の雰囲気：{{雰囲気}}（背景 {{背景色}}、文字 {{文字色}}、差し色 {{差し色}}）
+
+{{条件の見出し}}：
+{{条件}}
+- HTML、CSS、JavaScriptを1ファイルにまとめる。外部のライブラリ、画像、フォント、APIを読み込まない
+- スマートフォンでも遊べるレスポンシブ表示
+- 日本語で表示する
+- alert・confirm・prompt は使わない（確かめたいことは画面の中に表示する）
+- localStorage の読み書きは try/catch で囲む（使えない環境でも止まらないように）
+- 個人情報、APIキー、外部への送信コードを入れない
+- URLはMarkdownリンク形式にせず、URLだけを書く
+{{名前}}
+もう一度：出すのは <!DOCTYPE html> から </html> までの index.html 1ファイルの全文を、1つのコードブロックで。CSS と JavaScript もその中に入れ、分けたり省略したりしないでください。`;
+const FREE_REWRITE_TEMPLATE = `さっきの index.html は、次のチェックに落ちました。
+{{落ちた項目と理由}}
+
+直した index.html を、<!DOCTYPE html> から </html> まで1つのコードブロックで丸ごと出してください。
+直したところだけを出したり、HTML・CSS・JavaScript を分けたり、「…省略…」で省いたりしないでください。`;
+const CONTINUE_TEMPLATE = `さっきの index.html は途中で切れています。
+切れたところの行から、最後の </html> までの続きを、コードブロックで出してください。
+最初から出し直さなくてかまいません。説明文はいりません。`;
+const FREE_README_TEMPLATE = `# {{タイトル}}
+{{内容}}
+## 遊び方
+{{遊び方}}
+## 公開手順
+1. このフォルダの中身（index.html・og.png・README.md）をGitHubリポジトリに置く
+2. Settings > Pages で公開する（Branch を main、フォルダを / (root) にして Save）
+3. 1〜2分後に {{公開先URL}} で遊べます`;
+
 // 操作（3種類）：プロンプトに入れる指示と、スタート画面・README に出す説明
 // 適宜判断のときは、スタート画面の遊び方に生成AIが選んだ操作を書き込む（書き込み忘れはチェック4で落とす）
 const HOWTO_SLOT = "【ここを選んだ操作の説明に書き換える】";
@@ -380,7 +449,9 @@ function readInput() {
     url: normUrl($("f-url").value),
     op: op,
     mood: (document.querySelector('input[name="mood"]:checked') || {}).value || MOOD_DEFAULT,
-    ext: selectedExt(),
+    // 部品を使わない型では拡張部品を入れない
+    ext: isFree() ? [] : selectedExt(),
+    game: activeGame(), gs: activeGame() ? gameSelFix(activeGame(), preset.gameSel) : null,
   };
 }
 
@@ -442,7 +513,90 @@ function validatePreset(t, why, at) {
     } else if (k === "title" && v.trim().length > 60) why.push(at + name + " は60文字までにしてください（今は " + v.trim().length + " 文字）。");
     else out[k] = v.trim();
   }
-  return { id: t.id.trim(), label: t.label.trim(), description: (t.description || "").trim(), preset: out };
+  const game = t.game === undefined ? null : validateGame(t.game, why, at);
+  return Object.assign({ id: t.id.trim(), label: t.label.trim(), description: (t.description || "").trim(), preset: out }, game ? { game: game } : {});
+}
+// テンプレートの型（game）：プロンプトの条件・選べる設定と部品・自動チェックで使う名前・チェック項目・自動テストの手順
+// 自動テスト（test）は、動作テストと同じサンドボックス（このアプリの画面や保存には触れない）の見えない画面の中だけで動かす
+const GAME_FRAMES = { free: "型の条件どおりに1ファイルで作る（スタート画面・結果画面・シェアの部品は使わない）", minigame: "ミニゲームの部品（スタート画面・結果画面・シェア）を使い、型の条件を足す" };
+const GAME_TEST_MAX_SEC = 180;
+const RE_GAME_ID = /^[A-Za-z][A-Za-z0-9_-]{0,40}$/;
+function validateGame(g, why, at) {
+  const w0 = why.length;
+  const bad = (m) => why.push(at + "game." + m);
+  const str = (v) => typeof v === "string" && v.trim() !== "";
+  const strList = (v, name) => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) { bad(name + " は文字列の配列にしてください。"); return []; }
+    return v.map((x) => x.trim()).filter(Boolean);
+  };
+  if (!g || typeof g !== "object" || Array.isArray(g)) { why.push(at + "game（テンプレートの型）がオブジェクトになっていません。"); return null; }
+  const frame = g.frame === undefined ? "free" : g.frame;
+  if (!Object.prototype.hasOwnProperty.call(GAME_FRAMES, frame)) bad("frame「" + frame + "」は使えません（free・minigame のどれか）。");
+  if (g.role !== undefined && !str(g.role)) bad("role（作るものの名前）が文字列ではありません。");
+  const out = { frame: frame, role: str(g.role) ? g.role.trim() : "ブラウザで動くゲーム",
+    conditionsTitle: str(g.conditionsTitle) ? g.conditionsTitle.trim() : "ゲームの条件",
+    conditions: strList(g.conditions, "conditions"), names: strList(g.names, "names"), howto: strList(g.howto, "howto"),
+    settings: [], options: [], checks: [], test: "", testSteps: 0, testLimitSec: 90 };
+  const ids = new Set();
+  const uniq = (id, name) => { if (!str(id) || !RE_GAME_ID.test(id)) { bad(name + " の id「" + id + "」は英字で始まる英数字・-・_ にしてください。"); return false; } if (ids.has(id)) { bad(name + " の id「" + id + "」が重複しています。"); return false; } ids.add(id); return true; };
+  if (g.settings !== undefined) {
+    if (!Array.isArray(g.settings)) bad("settings は配列にしてください。");
+    else g.settings.forEach((s, i) => {
+      const nm = "settings の " + (i + 1) + " 番目";
+      if (!s || typeof s !== "object" || !uniq(s.id, nm)) return;
+      if (!str(s.label)) return bad(nm + "：label がありません。");
+      const ch = s.choices;
+      if (!ch || typeof ch !== "object" || Array.isArray(ch) || !Object.keys(ch).length || Object.keys(ch).some((k) => !RE_GAME_ID.test(k) || !str(ch[k]))) return bad(nm + "：choices は {\"値\": \"表示名\"} の形にしてください（値は英字で始まる英数字）。");
+      const def = s.default !== undefined ? s.default : Object.keys(ch)[0];
+      if (!Object.prototype.hasOwnProperty.call(ch, def)) return bad(nm + "：default「" + def + "」が choices にありません。");
+      out.settings.push({ id: s.id, label: s.label.trim(), choices: Object.assign({}, ch), default: def });
+    });
+  }
+  if (g.options !== undefined) {
+    if (!Array.isArray(g.options)) bad("options は配列にしてください。");
+    else g.options.forEach((o, i) => {
+      const nm = "options の " + (i + 1) + " 番目";
+      if (!o || typeof o !== "object" || !uniq(o.id, nm)) return;
+      if (!str(o.label)) return bad(nm + "：label がありません。");
+      for (const k of ["description", "condition", "name"]) if (o[k] !== undefined && typeof o[k] !== "string") return bad(nm + "：" + k + " が文字列ではありません。");
+      out.options.push({ id: o.id, label: o.label.trim(), description: (o.description || "").trim(), condition: (o.condition || "").trim(), name: (o.name || "").trim(), default: o.default === true });
+    });
+  }
+  if (g.checks !== undefined) {
+    if (!Array.isArray(g.checks)) bad("checks は配列にしてください。");
+    else g.checks.forEach((c, i) => {
+      const nm = "checks の " + (i + 1) + " 番目";
+      if (!c || typeof c !== "object" || !uniq(c.id, nm)) return;
+      if (!str(c.label)) return bad(nm + "：label がありません。");
+      out.checks.push({ id: c.id, label: c.label.trim() });
+    });
+  }
+  if (g.test !== undefined) {
+    if (!str(g.test)) bad("test（自動テストの手順）が文字列ではありません。");
+    else {
+      try { new Function("return (" + g.test + "\n);"); out.test = g.test; } // 構文だけ確かめる（ここでは実行しない）
+      catch (e) { bad("test（自動テストの手順）に構文エラーがあります：" + e.message); }
+    }
+    if (!out.checks.length) bad("test があるときは、checks（チェック項目）も書いてください。");
+  }
+  if (out.checks.length && !out.test) bad("checks があるときは、test（自動テストの手順）も書いてください。");
+  if (g.testSteps !== undefined) { if (!Number.isInteger(g.testSteps) || g.testSteps < 0 || g.testSteps > 50) bad("testSteps は 0〜50 の整数にしてください。"); else out.testSteps = g.testSteps; }
+  if (g.testLimitSec !== undefined) { if (!Number.isInteger(g.testLimitSec) || g.testLimitSec < 10 || g.testLimitSec > GAME_TEST_MAX_SEC) bad("testLimitSec は 10〜" + GAME_TEST_MAX_SEC + " の整数にしてください。"); else out.testLimitSec = g.testLimitSec; }
+  if (out.frame === "free" && !out.conditions.length) bad("frame が free のときは、conditions（ゲームの条件）を1つ以上書いてください。");
+  return why.length > w0 ? null : out;
+}
+// 型の部品・設定の選択（テンプレートの default から始める）
+function gameDefaults(g) {
+  const s = {}; for (const x of g.settings) s[x.id] = x.default;
+  return { settings: s, options: g.options.filter((o) => o.default).map((o) => o.id) };
+}
+function gameSelFix(g, sel) {
+  const d = gameDefaults(g);
+  if (!sel || typeof sel !== "object") return d;
+  const s = {}; for (const x of g.settings) s[x.id] = sel.settings && Object.prototype.hasOwnProperty.call(x.choices, sel.settings[x.id]) ? sel.settings[x.id] : x.default;
+  const o = Array.isArray(sel.options) ? g.options.map((x) => x.id).filter((id) => sel.options.includes(id)) : d.options;
+  return { settings: s, options: o };
 }
 function validatePack(obj) { const v = validateFile(obj); return v.parts ? { why: [], pack: v.parts } : { why: v.why.length ? v.why : ["parts がありません。"] }; }
 function validateParts(list, why) {
@@ -597,7 +751,45 @@ function savePreset() {
     return true;
   } catch (e) { return false; }
 }
+// 読み込み中のテンプレートの型（なければ null）
+const activeGame = () => (preset && preset.game) || null;
+const isFree = () => { const g = activeGame(); return !!g && g.frame === "free"; };
+function renderGame() {
+  const g = activeGame();
+  $("game-box").hidden = !g;
+  // 部品を使わない型では、診断の種類数・ハッシュタグ・操作・拡張部品は使わないので隠す
+  const free = isFree();
+  for (const id of ["row-kinds", "l-op", "f-op", "l-ext", "ext-box"]) $(id).hidden = free;
+  const st = $("o-game-settings"), op = $("o-game-options"); st.innerHTML = ""; op.innerHTML = "";
+  if (!g) return;
+  const sel = preset.gameSel = gameSelFix(g, preset.gameSel);
+  $("o-game-name").textContent = "テンプレートの型：" + preset.label;
+  $("o-game-frame").textContent = "作り方：" + GAME_FRAMES[g.frame] + (g.checks.length ? "。機械チェックに、型のチェック " + g.checks.length + " 項目（" + g.checks.map((c) => c.label).join("・") + "）と「エラーが出ない」を足します" : "");
+  for (const s of g.settings) {
+    const lb = document.createElement("label"); lb.textContent = s.label; st.append(lb);
+    const box = document.createElement("div"); box.className = "choices";
+    for (const [v, name] of Object.entries(s.choices)) {
+      const l = document.createElement("label");
+      const ip = document.createElement("input"); ip.type = "radio"; ip.name = "gs-" + s.id; ip.value = v; ip.checked = sel.settings[s.id] === v;
+      ip.addEventListener("change", () => { preset.gameSel.settings[s.id] = v; savePreset(); });
+      const sp = document.createElement("span"); const b = document.createElement("b"); b.textContent = name; sp.append(b);
+      l.append(ip, sp); box.append(l);
+    }
+    st.append(box);
+  }
+  $("o-game-options-box").hidden = !g.options.length;
+  for (const o of g.options) {
+    const l = document.createElement("label");
+    const ip = document.createElement("input"); ip.type = "checkbox"; ip.name = "go"; ip.value = o.id; ip.checked = sel.options.includes(o.id);
+    ip.addEventListener("change", () => { preset.gameSel.options = g.options.map((x) => x.id).filter((id) => document.querySelector('input[name="go"][value="' + id + '"]').checked); savePreset(); });
+    const sp = document.createElement("span"); const b = document.createElement("b"); b.textContent = o.label;
+    if (o.default) { const tg = document.createElement("small"); tg.textContent = "（標準）"; b.append(tg); }
+    const sm = document.createElement("small"); sm.textContent = o.description;
+    sp.append(b, sm); l.append(ip, sp); op.append(l);
+  }
+}
 function renderPreset() {
+  renderGame();
   $("b-preset-clear").hidden = !(preset || presetPack);
   const el = $("o-preset-name"); el.textContent = ""; el.hidden = !preset;
   for (const b of document.querySelectorAll(".badge-preset")) b.remove();
@@ -641,7 +833,8 @@ function applyPreset(name, version, t) {
   setInputs({ title: p.title, content: p.content, desc: desc, kinds: p.diagnosisCount !== undefined ? String(p.diagnosisCount) : undefined, tag: p.hashtag, op: p.operation, mood: p.mood });
   const now = inputSnapshot();
   const changed = INPUT_KEYS.filter((k) => now[k] !== before[k]);
-  preset = { name: name, version: version, id: t.id, label: t.label, description: t.description, changed: changed, before: before };
+  preset = { name: name, version: version, id: t.id, label: t.label, description: t.description, changed: changed, before: before,
+    game: t.game || null, gameSel: t.game ? gameDefaults(t.game) : null };
   const saved = savePreset(); renderPreset();
   return saved;
 }
@@ -656,6 +849,9 @@ function loadPreset() {
         changed: Array.isArray(d.changed) ? d.changed.filter((k, i, a) => INPUT_KEYS.includes(k) && a.indexOf(k) === i) : [],
         before: { title: s(b.title), content: s(b.content), desc: s(b.desc), kinds: s(b.kinds) || "8", tag: s(b.tag),
           op: Object.prototype.hasOwnProperty.call(OPS, b.op) ? b.op : OP_DEFAULT, mood: Object.prototype.hasOwnProperty.call(MOODS, b.mood) ? b.mood : MOOD_DEFAULT } };
+      // 型は保存したものを確かめ直してから使う（壊れていれば型なしにする）
+      const g = d.game ? validateGame(d.game, [], "") : null;
+      preset.game = g; preset.gameSel = g ? gameSelFix(g, d.gameSel) : null;
     }
   } catch (e) { preset = null; }
   try {
@@ -722,7 +918,28 @@ function guardScript(names) {
     "  });\n})();\n<\/script>\n\n";
 }
 const GAME_SCRIPT_START = "<script>\n// ゲーム部分ここから";
+// 型の条件・名前（選んだ部品の分を足す）。行頭の「- 」はここで付ける
+const dash = (s) => (/^\s*[-・]\s*/.test(s) ? s.replace(/^\s*[-・]\s*/, "- ") : "- " + s);
+function gameLines(inp) {
+  const g = inp.game, sel = g.options.filter((o) => inp.gs.options.includes(o.id));
+  return {
+    settings: g.settings.map((s) => "- " + s.label + "：" + s.choices[inp.gs.settings[s.id]]),
+    conditions: g.conditions.concat(sel.map((o) => o.condition).filter(Boolean)).map(dash),
+    names: g.names.concat(sel.map((o) => o.name).filter(Boolean)).map(dash),
+  };
+}
+function makeFreePrompt(inp) {
+  const m = MOODS[inp.mood] || MOODS[MOOD_DEFAULT], L = gameLines(inp);
+  return fill(FREE_PROMPT_TEMPLATE, {
+    "役割": inp.game.role, "タイトル": inp.title, "設定": L.settings.map((x) => x + "\n").join(""),
+    "内容": inp.content ? "- 内容：" + oneLine(inp.content) + "\n" : "",
+    "雰囲気": m.rule, "背景色": m.bg, "文字色": m.text, "差し色": m.accent,
+    "条件の見出し": inp.game.conditionsTitle, "条件": L.conditions.join("\n"),
+    "名前": L.names.length ? "\n自動チェックで使うので、次の名前を必ず付けてください（名前を変えない）：\n" + L.names.join("\n") + "\n" : "",
+  });
+}
 function makePrompt(inp) {
+  if (inp.game && inp.game.frame === "free") return makeFreePrompt(inp);
   let pr = fill(PROMPT_TEMPLATE, {
     "操作の指示": OPS[inp.op].rule, "雰囲気": inp.mood + "（" + MOODS[inp.mood].rule + "）", "タイトル": inp.title, "内容": inp.content || "おまかせ",
     "種類数": inp.kinds, "タグ": inp.tag || "なし", "公開先URL": inp.url, "部品コード": partsCode(inp),
@@ -735,7 +952,23 @@ function makePrompt(inp) {
     const at = pr.indexOf("作るゲーム：\n");
     pr = pr.slice(0, at) + block + pr.slice(at);
   }
+  // ミニゲームの部品を使う型：型の設定・条件・名前を「作るゲーム」の前に足す
+  if (inp.game) {
+    const L = gameLines(inp);
+    const block = inp.game.conditionsTitle + "（テンプレートの型）：\n" + L.settings.concat(L.conditions).join("\n") + "\n\n" +
+      (L.names.length ? "自動チェックで使うので、次の名前を必ず付けてください（名前を変えない）：\n" + L.names.join("\n") + "\n\n" : "");
+    const at = pr.indexOf("作るゲーム：\n");
+    pr = pr.slice(0, at) + block + pr.slice(at);
+  }
   return pr;
+}
+// 型の README：遊び方は型の howto（なければ型の条件）から作る
+function makeFreeReadme(inp) {
+  const g = inp.game, sel = g.options.filter((o) => inp.gs.options.includes(o.id));
+  const how = (g.howto.length ? g.howto : g.conditions).map(dash)
+    .concat(g.settings.map((s) => "- " + s.label + "：" + s.choices[inp.gs.settings[s.id]]))
+    .concat(sel.map((o) => "- " + o.label + (o.description ? "：" + o.description : "")));
+  return fill(FREE_README_TEMPLATE, { "タイトル": inp.title, "内容": inp.desc || inp.content || "", "遊び方": how.join("\n"), "公開先URL": inp.url || "https://ユーザー名.github.io/リポジトリ名/" });
 }
 function makeReadme(inp, ext) {
   let md = fill(README_TEMPLATE, { "タイトル": inp.title, "内容": inp.content, "操作": OPS[inp.op].howto, "公開先URL": inp.url || "（未入力）" });
@@ -792,20 +1025,80 @@ async function copyFrom(ta, msgEl) {
 }
 
 // ===== 貼られた文から HTML を切り出す =====
-function extractHtml(raw) {
-  const s = (raw || "").replace(/^\uFEFF/, "");
+// \u8FD4\u4E8B\u304C\u9577\u304F\u3066\u9014\u4E2D\u3067\u5207\u308C\u3001\u300C\u7D9A\u304D\u300D\u304C\u5225\u306E\u30B3\u30FC\u30C9\u30D6\u30ED\u30C3\u30AF\u3067\u6765\u305F\u3068\u304D\uFF1A
+// <!DOCTYPE \u304C\u3042\u308B\u30D6\u30ED\u30C3\u30AF\u304B\u3089 </html> \u304C\u3042\u308B\u30D6\u30ED\u30C3\u30AF\u307E\u3067\u306E\u4E2D\u8EAB\u3092\u3064\u306A\u3052\u308B\uFF08\u9593\u306E ``` \u3084\u8AAC\u660E\u6587\u306F\u9664\u304F\uFF09
+function joinContinued(s) {
+  const fence = /```[^\n]*\n([\s\S]*?)(?:\n[ \t]*```[ \t]*(?=\n|$)|$)/g; const blocks = []; let m;
+  while ((m = fence.exec(s))) blocks.push(m[1].replace(/\s+$/, ""));
+  const a = blocks.findIndex((b) => /<!DOCTYPE/i.test(b));
+  let z = -1; blocks.forEach((b, i) => { if (/<\/html\s*>/i.test(b)) z = i; });
+  if (a < 0 || z <= a) return null;
+  let text = blocks[a];
+  for (const next of blocks.slice(a + 1, z + 1)) {
+    const cut = text.lastIndexOf("\n"), last = text.slice(cut + 1).trim(), first = next.split("\n")[0].trim();
+    if (last && first.startsWith(last)) text = text.slice(0, cut + 1) + next; // \u7D9A\u304D\u304C\u5207\u308C\u305F\u884C\u304B\u3089\u66F8\u304D\u76F4\u3057\u3066\u3044\u308B
+    else if (/[\w$]$/.test(text) && /^[\w$]/.test(next)) text += next; // \u5358\u8A9E\u306E\u9014\u4E2D\u3067\u5207\u308C\u305F
+    else text += "\n" + next;
+  }
+  return { text: text, count: z - a + 1 };
+}
+// opt.free\uFF1A\u90E8\u54C1\u3092\u4F7F\u308F\u306A\u3044\u578B\u3002<!DOCTYPE \u304C\u306A\u304F\u3001CSS\u30FBHTML\u30FBJavaScript \u304C\u5225\u3005\u306E\u30B3\u30FC\u30C9\u30D6\u30ED\u30C3\u30AF\u3067\u6765\u305F\u30891\u3064\u306B\u307E\u3068\u3081\u308B
+function extractHtml(raw, opt) {
+  opt = opt || {};
+  let s = (raw || "").replace(/^\uFEFF/, "");
+  const joined = /```/.test(s) ? joinContinued(s) : null;
+  if (joined) s = joined.text;
   const start = s.search(/<!DOCTYPE/i);
   const endM = /<\/html\s*>/ig; let end = -1, m;
   while ((m = endM.exec(s))) end = m.index + m[0].length;
-  const out = { html: "", noDoctype: start < 0, truncated: end < 0 || (start >= 0 && end < start), trimmed: false };
+  const out = { html: "", noDoctype: start < 0, truncated: end < 0 || (start >= 0 && end < start), trimmed: false, joined: joined ? joined.count : 0, assembled: null };
   if (start >= 0 && !out.truncated) {
     out.html = s.slice(start, end);
-    out.trimmed = s.trim() !== out.html;
+    out.trimmed = !!joined || s.trim() !== out.html;
   } else if (start >= 0) {
     out.html = s.slice(start).replace(/\s*```\s*$/, "");
+  } else if (opt.free && s.trim()) {
+    return assemble(s, opt.title);
   } else {
     out.html = s.trim();
   }
+  return out;
+}
+// HTML\u30FBCSS\u30FBJavaScript \u304C\u5225\u3005\u306E\u30B3\u30FC\u30C9\u30D6\u30ED\u30C3\u30AF\u3067\u8FD4\u3063\u3066\u304D\u305F\u3068\u304D\u30011\u3064\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u307E\u3068\u3081\u308B
+function kindOf(lang, code) {
+  lang = (lang || "").toLowerCase();
+  if (/^(css|scss|less)$/.test(lang)) return "css";
+  if (/^(html?|xml|xhtml|vue|svelte)$/.test(lang)) return "html";
+  if (/^(js|javascript|jsx|mjs|ts|typescript)$/.test(lang)) return "js";
+  const t = code.trim();
+  if (t.startsWith("<")) return "html";
+  // CSS \u306E var(--bg) \u3092 JavaScript \u3068\u898B\u307E\u3061\u304C\u3048\u306A\u3044\u3088\u3046\u306B\u3001\u5BA3\u8A00\u306E\u5F62\u3067\u898B\u308B
+  const looksJs = /\b(?:function\s*[\w$(]|const\s+[\w${[]|let\s+[\w${[]|var\s+[\w$]|return\b|document\.|window\.|addEventListener\s*\()|=>/.test(t);
+  if (!looksJs && /^(?:\/\*[\s\S]*?\*\/\s*)*(?:@[\w-]+|:root|[*.#\[a-zA-Z][^{};]*)\{/.test(t)) return "css";
+  return "js";
+}
+function assemble(s, title) {
+  const blocks = []; const fence = /```[ \t]*([\w+#-]*)[^\n]*\n([\s\S]*?)(?:\n```|$)/g; let m;
+  while ((m = fence.exec(s))) if (m[2].trim()) blocks.push({ kind: kindOf(m[1], m[2]), code: m[2].replace(/\s+$/, "") });
+  if (!blocks.length) blocks.push({ kind: kindOf("", s), code: s.trim() });
+  const pick = (k) => blocks.filter((b) => b.kind === k).map((b) => b.code);
+  const css = pick("css"), html = pick("html"), js = pick("js");
+  const htmlText = html.join("\n");
+  const hasScript = /<script\b[^>]*>\s*\S/i.test(htmlText);
+  const out = { html: "", noDoctype: false, truncated: false, trimmed: false, joined: 0,
+    assembled: { css: css.length, html: html.length, js: js.length, missingJs: !js.length && !hasScript } };
+  const style = css.length ? "<style>\n" + css.join("\n\n") + "\n</style>\n" : "";
+  const script = js.length ? "<script>\n" + js.join("\n\n").replace(/<\/script/gi, "<\\/script") + "\n<\/script>\n" : "";
+  let doc;
+  if (/<html[\s>]/i.test(htmlText)) { // <html> \u304B\u3089\u59CB\u307E\u308B\u5168\u4F53\uFF08<!DOCTYPE \u3060\u3051\u306A\u3044\uFF09
+    doc = htmlText;
+    if (style) doc = /<\/head\s*>/i.test(doc) ? doc.replace(/<\/head\s*>/i, (t) => style + t) : doc.replace(/<body\b/i, (t) => style + t);
+    if (script) doc = /<\/body\s*>/i.test(doc) ? doc.replace(/<\/body\s*>(?![\s\S]*<\/body)/i, (t) => script + t) : doc + "\n" + script;
+    doc = "<!DOCTYPE html>\n" + doc;
+  } else {
+    doc = "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" + escAttr(title || "\u30B2\u30FC\u30E0") + "</title>\n" + style + "</head>\n<body>\n" + htmlText + "\n" + script + "</body>\n</html>";
+  }
+  out.html = doc;
   return out;
 }
 
@@ -820,10 +1113,16 @@ function scripts(html) {
   return out;
 }
 
-function check1(html, ex) {
+function check1(html, ex, free) {
   const why = [];
+  const as = ex.assembled;
+  if (as && as.missingJs) why.push("返事が分かれていて（CSS " + as.css + "・HTML " + as.html + " ブロック）、JavaScript（ゲームの動き）がありませんでした。HTML・CSS・JavaScript を分けずに、<!DOCTYPE html> から </html> までの1ファイルを、1つのコードブロックで丸ごと出してください。");
   if (ex.truncated) why.push("</html> がありません。途中で切れている可能性があります（長さ制限）。");
   if (!/<!DOCTYPE/i.test(html)) why.push("<!DOCTYPE がありません。");
+  if (free && !ex.truncated) {
+    if (!/<body[\s>]/i.test(html)) why.push("<body> がありません。");
+    if (!/<script\b/i.test(html) && !(as && as.missingJs)) why.push("<script> がありません（ゲームの動きが入っていません）。");
+  }
   // <script> と <style> の閉じ忘れ：ブラウザと同じく、開いたら次の閉じタグまでを中身として読む
   const t = html.replace(/<!--[\s\S]*?-->/g, blank);
   const reOpen = /<(script|style)\b[^>]*>/gi; let m;
@@ -1103,6 +1402,131 @@ function autoResult(a) {
   return { why: [], note: notes[a.why] || "判定できませんでした。4. の動作テストで遊んで確かめてください" };
 }
 
+// ===== テンプレートの型の自動テスト =====
+// 静的に見る「止まる原因」（エラーが出ないか の一部）
+function staticStops(html) {
+  const why = []; const re = /(^|[^.\w$])(?:window\.)?(alert|confirm|prompt)\s*\(/g; let m;
+  for (const s of scripts(html)) {
+    re.lastIndex = 0;
+    while ((m = re.exec(s.code))) why.push(lineOf(html, s.index + m.index) + "行目：" + m[2] + "() を使っています。動作テストの画面では動かず、止まる原因になります。画面の中に表示してください");
+  }
+  return why.slice(0, 8);
+}
+// この関数は文字列にして、テストする HTML の最後に差し込む（この画面では実行しない）。
+// test はテンプレートに書かれた手順（関数）。動作テストと同じサンドボックスの見えない画面の中でだけ動き、このアプリの画面や保存には触れない
+function tplHarness(O, test) {
+  var T0 = Date.now(), n = 0, R = { checks: {}, stopped: "", internal: "" };
+  function post(m) { m.tplAuto = O.token; m.R = R; try { parent.postMessage(m, "*"); } catch (e) {} }
+  function c(id) { id = String(id); return R.checks[id] || (R.checks[id] = { why: [], notes: [], touched: false }); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function shown(el) {
+    if (!el || !el.isConnected || !el.getClientRects().length) return false;
+    for (var e = el; e && e.nodeType === 1; e = e.parentElement) {
+      var cs = getComputedStyle(e);
+      if (cs.visibility === "hidden" || cs.display === "none" || parseFloat(cs.opacity) === 0) return false;
+    }
+    var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+  }
+  function pointer(el) {
+    var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach(function (t) {
+      var C = t.indexOf("pointer") === 0 && window.PointerEvent ? PointerEvent : MouseEvent;
+      el.dispatchEvent(new C(t, { bubbles: true, cancelable: true, view: window, isPrimary: true, button: 0, pointerId: 1, pointerType: "mouse", clientX: x, clientY: y }));
+    });
+  }
+  function act(el) {
+    if (!el) return;
+    if (el.tagName === "OPTION") { var s = el.closest("select"); if (s) { s.value = el.value; s.dispatchEvent(new Event("change", { bubbles: true })); } return; }
+    el.click();
+  }
+  // 押して、効いたかを確かめる。click で効かなければ pointer 系のイベントも送る
+  async function press(getEl, ok, wait) {
+    wait = wait || 300;
+    var el = getEl(); if (!el) return false;
+    act(el);
+    for (var t = 0; t < wait; t += 40) { await sleep(40); if (ok()) return true; }
+    el = getEl(); if (!el) return false;
+    pointer(el);
+    for (t = 0; t < wait; t += 40) { await sleep(40); if (ok()) return true; }
+    return !!ok();
+  }
+  async function waitFor(fn, ms) {
+    for (var t = 0; t < (ms || 3000); t += 50) { try { if (fn()) return true; } catch (e) {} await sleep(50); }
+    try { return !!fn(); } catch (e) { return false; }
+  }
+  var t = {
+    title: String(O.title || ""), settings: O.settings || {}, options: O.options || {},
+    step: function (label) { n++; post({ type: "progress", step: String(label), n: n, total: O.steps }); },
+    progress: function (label) { post({ type: "progress", step: String(label), n: n, total: O.steps }); },
+    fail: function (id, msg) { var r = c(id); r.touched = true; msg = String(msg); if (r.why.indexOf(msg) < 0 && r.why.length < 20) r.why.push(msg); },
+    note: function (id, msg) { var r = c(id); r.touched = true; if (msg != null && r.notes.length < 20) r.notes.push(String(msg)); },
+    ok: function (id, msg) { var r = c(id); r.touched = true; if (msg != null && r.notes.length < 20) r.notes.push(String(msg)); },
+    failed: function (id) { return !!(R.checks[id] && R.checks[id].why.length); },
+    stop: function (msg) { R.stopped = String(msg || "途中で止まりました"); },
+    sleep: sleep, shown: shown, act: act, pointer: pointer, press: press, waitFor: waitFor,
+    $: function (s) { return document.querySelector(s); },
+    $$: function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); },
+  };
+  (async function () {
+    post({ type: "progress", step: "ページを開く", n: 0, total: O.steps });
+    for (var i = 0; i < 60 && document.readyState !== "complete"; i++) await sleep(100);
+    await sleep(700);
+    if (test instanceof Error) throw test;
+    if (typeof test !== "function") throw new Error("テンプレートの test が関数になっていません");
+    await test(t);
+  })().catch(function (e) { R.internal = String(e && e.message || e); }).then(function () {
+    post({ type: "done", errs: (window.__tplErrs || []).slice(0, 10), sec: Math.round((Date.now() - T0) / 1000) });
+  });
+}
+// テスト用の HTML：最初にエラーを集める script、最後に自動テストの script を差し込む
+function tplInstrument(html, opts, test) {
+  const catcher = "<script>window.__tplErrs=[];addEventListener(\"error\",function(e){window.__tplErrs.push((e.message||\"エラー\")+(e.lineno?\"（\"+e.lineno+\"行目付近）\":\"\"))});addEventListener(\"unhandledrejection\",function(e){window.__tplErrs.push(\"Promise のエラー：\"+(e.reason&&e.reason.message||e.reason))});<\/script>";
+  const src = String(test || "function (t) {}").replace(/<\/(script)/gi, "<\\/$1");
+  const runner = "<script>(" + tplHarness.toString() + ")(" + JSON.stringify(opts).replace(/</g, "\\u003c") + ", (function () { try { return (" + src + "\n); } catch (e) { return e; } })());<\/script>";
+  let h = html;
+  const head = /<head\b[^>]*>/i.exec(h);
+  if (head) h = h.slice(0, head.index + head[0].length) + catcher + h.slice(head.index + head[0].length);
+  else if (/<html\b[^>]*>/i.test(h)) h = h.replace(/<html\b[^>]*>/i, (m) => m + catcher);
+  else h = catcher + h;
+  const end = h.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
+  return end >= 0 ? h.slice(0, end) + runner + h.slice(end) : h + runner;
+}
+function tplLimit(g) { return g.test ? g.testLimitSec : 15; }
+function tplTest(html, inp, onProgress) {
+  stopAuto();
+  const g = inp.game, limit = tplLimit(g);
+  return new Promise((resolve) => {
+    const token = "t" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const options = {}; for (const o of g.options) options[o.id] = inp.gs.options.includes(o.id);
+    const fr = document.createElement("iframe");
+    fr.setAttribute("sandbox", "allow-scripts"); fr.title = "自動テスト"; fr.setAttribute("aria-hidden", "true"); fr.tabIndex = -1;
+    fr.style.cssText = "position:fixed;right:0;bottom:0;width:420px;height:820px;border:0;opacity:0;pointer-events:none;z-index:-1";
+    let lastR = null, ended = false;
+    const onMsg = (e) => {
+      const d = e.data;
+      if (e.source !== fr.contentWindow || !d || d.tplAuto !== token) return;
+      if (d.R && typeof d.R === "object") lastR = d.R;
+      if (d.type === "progress" && onProgress) onProgress(d);
+      if (d.type === "done") end({ R: lastR || {}, errs: Array.isArray(d.errs) ? d.errs.map(String) : [], sec: d.sec });
+    };
+    const timer = setTimeout(() => end({ timeout: true, R: lastR || {}, errs: [] }), (limit + 5) * 1000);
+    function cleanup() { clearTimeout(timer); window.removeEventListener("message", onMsg); fr.remove(); }
+    function end(r) { if (ended) return; ended = true; cleanup(); if (autoFrame && autoFrame.fr === fr) autoFrame = null; resolve(r); }
+    autoFrame = { fr: fr, cleanup: () => end({ stopped: true }) };
+    window.addEventListener("message", onMsg);
+    fr.srcdoc = tplInstrument(html, { token: token, title: inp.title, settings: inp.gs.settings, options: options, steps: g.testSteps }, g.test);
+    document.body.append(fr);
+  });
+}
+// 書き直しを頼むとき「変えないで」と書く名前（型の names と選んだ部品の name から id・class・data- を拾う）
+function gameNameList(inp) {
+  const g = inp.game, sel = g.options.filter((o) => inp.gs.options.includes(o.id));
+  const text = g.names.concat(sel.map((o) => o.name)).join("\n");
+  const out = []; const re = /\b(?:id|class)\s*=\s*["']([^"']+)["']|\b(data-[\w-]+)/g; let m;
+  while ((m = re.exec(text))) for (const x of (m[1] ? m[1].split(/\s+/) : [m[2]])) if (x && !out.includes(x)) out.push(x);
+  return out.slice(0, 15);
+}
+
 // ===== og.png（canvas で作る） =====
 const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif';
 function wrapText(ctx, text, maxW) {
@@ -1260,10 +1684,11 @@ $("b-prompt").addEventListener("click", async () => {
   const inp = readInput();
   const m = $("m-input");
   if (!inp.title) { m.textContent = "タイトルを入れてください（必須）"; m.className = "msg err"; $("f-title").focus(); return; }
-  const ke = showKindsError();
+  const free = isFree();
+  const ke = free ? "" : showKindsError();
   if (ke) { m.textContent = ke + "。直してから「プロンプトを作る」を押してください。"; m.className = "msg err"; $("f-kinds").focus(); return; }
-  m.textContent = inp.url ? "" : "公開先URLが空です。og:image とシェアのURLが入らないので、分かっていれば入れてください。";
-  m.className = inp.url ? "msg" : "msg err";
+  m.textContent = inp.url || free ? "" : "公開先URLが空です。og:image とシェアのURLが入らないので、分かっていれば入れてください。";
+  m.className = inp.url || free ? "msg" : "msg err";
   // このプロンプトに入れた拡張部品（チェック10・README・書き直し用プロンプトに使う）
   state = { rewrites: 0, lastHtml: "", lastFailed: false, prompted: true, ext: inp.ext.map((p) => ({ id: p.id, label: p.label, description: p.description })) };
   $("o-rewrites").textContent = "0";
@@ -1300,8 +1725,7 @@ $("b-paste").addEventListener("click", async () => {
 });
 
 const CHECK_NAMES = ["HTMLとして読める", "外部依存なし", "サイズ上限（200KB 以内）", "部品が残っている", "結果画面へ渡している", "個人情報・キーなし", "og.png が生成できている", "README が生成できている", "Markdownリンク形式のURLが残っていない", "選んだ拡張部品が残っている", "説明文・metaタグが1行", "最後まで進めて結果画面が出る（自動テスト）"];
-const GAME_CHECKS = [0, 1, 2, 3, 4, 5, 8, 9, 10, 11];
-let checkRun = 0; // 貼られた HTML のチェック（落ちたら書き直し）。7・8 はアプリが作るもの
+let checkRun = 0; // 貼られた HTML のチェック（落ちたら書き直し）。og.png と README はアプリが作るもの
 
 $("b-check").addEventListener("click", async () => {
   const inp = readInput();
@@ -1314,8 +1738,14 @@ $("b-check").addEventListener("click", async () => {
   $("b-check").disabled = true;
   await new Promise((r) => setTimeout(r, 350));
   $("b-check").disabled = false;
-  const ex = extractHtml(raw);
-  if (ex.truncated) { me.textContent = "</html> がありません。途中で切れているようです（生成が長さ制限で切れた可能性）。チャットに「続きを出して」と頼むか、書き直しを頼んでください。"; me.className = "msg err"; }
+  const free = isFree(), g = inp.game;
+  const ex = extractHtml(raw, { free: free, title: inp.title });
+  const cutOff = ex.truncated && !ex.noDoctype; // 途中で切れた返事：続きを頼むだけなので、書き直し回数に数えない
+  const as = ex.assembled;
+  if (cutOff) { me.textContent = "返事が途中で切れています（最後の </html> がありません）。下のプロンプト（続きを頼む文）をAIチャットの同じ会話に送り、出てきた続きを、いま貼った返事のすぐ後ろに貼ってから、もう一度チェックしてください（コードブロックが分かれていても、つなげてチェックします）"; me.className = "msg err"; }
+  else if (as) { me.textContent = "返事が1つのHTMLファイルになっていなかったので、コードブロックを1つのファイルにまとめました（CSS " + as.css + "・HTML " + as.html + "・JavaScript " + as.js + "）。" + (as.missingJs ? "JavaScript（ゲームの動き）が見つかりません。返事に続きのコードブロックがあれば、それも一緒に貼ってください。なければ下の書き直し用プロンプトで、1ファイルで出し直してもらいます" : ""); me.className = as.missingJs ? "msg err" : "msg"; }
+  else if (ex.truncated) { me.textContent = "</html> がありません。途中で切れているようです（生成が長さ制限で切れた可能性）。チャットに「続きを出して」と頼むか、書き直しを頼んでください。"; me.className = "msg err"; }
+  else if (ex.joined) { me.textContent = "途中で切れた返事と続き（コードブロック " + ex.joined + " つ）を、つなげて1つのファイルにしました。"; me.className = "msg ok"; }
   else if (ex.trimmed) { me.textContent = "説明文や ``` を取り除いて、<!DOCTYPE から </html> までを切り出しました。"; me.className = "msg ok"; }
   else { me.textContent = "チェックしました"; me.className = "msg"; }
   // Markdownリンク形式の URL（表示文字＝URL）を URL だけに直す。動作テストと zip にはこの直したあとの HTML を使う
@@ -1328,44 +1758,112 @@ $("b-check").addEventListener("click", async () => {
   }
 
   // 書き直し回数：落ちたあとに別のHTMLを貼ってチェックしたら 1 回
-  if (state.lastFailed && state.lastHtml && html !== state.lastHtml) state.rewrites = Math.min(MAX_REWRITES, state.rewrites + 1);
+  if (!cutOff && state.lastFailed && state.lastHtml && html !== state.lastHtml) state.rewrites = Math.min(MAX_REWRITES, state.rewrites + 1);
 
   const og = await makeOg(inp);
-  const readme = makeReadme(inp, state.ext);
-  const res = [check1(html, ex), check2(html, inp), check3(html), check4(html), check5(html), check6(html), await check7(inp, og), check8(readme), check9(html), check10(html, state.ext), check11(html)];
-  // チェック12（自動テスト）：HTMLとして読めて部品が残っていれば、見えない iframe で動かして試す（ほかの項目が落ちていても試し、書き直しの理由をまとめて出す）
+  const readme = free ? makeFreeReadme(inp) : makeReadme(inp, state.ext);
+  // チェックの一覧：{ name, why（[] 合格・理由の配列 不合格・null 未実施）, note, app（アプリが作るもの）, tpl（型の自動テスト） }
+  // 部品を使わない型（free）では、部品・結果画面・拡張部品・選択肢の自動テストの項目はない
+  const list = [];
+  const add = (name, why, o) => { list.push(Object.assign({ name: name, why: why, note: "", app: false, tpl: false }, o || {})); return list.length - 1; };
+  const i1 = add(CHECK_NAMES[0], check1(html, ex, free));
+  add(CHECK_NAMES[1], check2(html, inp)); add(CHECK_NAMES[2], check3(html));
+  const iParts = free ? -1 : add(CHECK_NAMES[3], check4(html));
+  if (!free) add(CHECK_NAMES[4], check5(html));
+  add(CHECK_NAMES[5], check6(html));
+  const iOg = add(CHECK_NAMES[6], await check7(inp, og), { app: true });
+  add(CHECK_NAMES[7], check8(readme), { app: true });
+  add(CHECK_NAMES[8], check9(html));
+  if (!free) add(CHECK_NAMES[9], check10(html, state.ext));
+  add(CHECK_NAMES[10], check11(html));
+  const iAuto = free ? -1 : add(CHECK_NAMES[11], null);
+  const tplIdx = {};
+  if (g) for (const c of g.checks) tplIdx[c.id] = add(c.label, null, { tpl: true });
+  const iErr = g ? add("エラーが出ない（開いて操作しても）", null, { tpl: true }) : -1;
   const run = ++checkRun;
-  let auto = null;
-  if (!res[0].length && !res[3].length) {
-    const t0 = Date.now(), mc = $("m-checked");
-    const show = (n) => { const el = Math.round((Date.now() - t0) / 1000); mc.textContent = "自動テスト中：スタートを押して、選択肢ボタンを自動で押しています（" + n + " / " + AUTO_MAX + " 回・経過 " + el + " 秒・長くても残り約 " + Math.max(1, AUTO_LIMIT_SEC - el) + " 秒）"; mc.className = "msg checked"; };
-    show(0);
-    const tick = setInterval(() => show(lastN), 1000); let lastN = 0;
-    $("b-check").disabled = true;
-    auto = await autoPlay(html, inp.op, (n) => { lastN = n; show(n); });
-    clearInterval(tick); $("b-check").disabled = false;
-    if (run !== checkRun || auto.status === "stopped") return; // 途中で作り直した・もう一度チェックした
+  const mc = $("m-checked");
+  // 自動テスト（選択肢）：HTMLとして読めて部品が残っていれば、見えない iframe で動かして試す（ほかの項目が落ちていても試し、書き直しの理由をまとめて出す）
+  if (iAuto >= 0) {
+    let auto = null;
+    if (!list[i1].why.length && !list[iParts].why.length) {
+      const t0 = Date.now();
+      const show = (n) => { const el = Math.round((Date.now() - t0) / 1000); mc.textContent = "自動テスト中：スタートを押して、選択肢ボタンを自動で押しています（" + n + " / " + AUTO_MAX + " 回・経過 " + el + " 秒・長くても残り約 " + Math.max(1, AUTO_LIMIT_SEC - el) + " 秒）"; mc.className = "msg checked"; };
+      show(0);
+      const tick = setInterval(() => show(lastN), 1000); let lastN = 0;
+      $("b-check").disabled = true;
+      auto = await autoPlay(html, inp.op, (n) => { lastN = n; show(n); });
+      clearInterval(tick); $("b-check").disabled = false;
+      if (run !== checkRun || auto.status === "stopped") return; // 途中で作り直した・もう一度チェックした
+    }
+    const ar = autoResult(auto);
+    list[iAuto].why = ar.why; list[iAuto].note = ar.note;
   }
-  const ar = autoResult(auto);
-  res.push(ar.why);
+  // テンプレートの型の自動テスト：型に書かれた手順を、見えない iframe の中で動かす
+  if (g) {
+    const stops = staticStops(html);
+    if (list[i1].why.length) {
+      const nt = "1. が落ちているので、自動テストはしていません";
+      for (const id in tplIdx) list[tplIdx[id]].note = nt;
+      list[iErr].why = stops.length ? stops : null; list[iErr].note = stops.length ? "" : nt;
+    } else {
+      const t0 = Date.now(), limit = tplLimit(g);
+      let lastP = null;
+      const show = () => {
+        if (run !== checkRun) return;
+        const el = Math.round((Date.now() - t0) / 1000), p = lastP;
+        mc.textContent = "自動テスト中（テンプレートの型）：" + (p ? p.step : "準備") + (p && p.total ? "（" + Math.min(p.n, p.total) + " / " + p.total + "）" : "") + "・経過 " + el + " 秒・長くても残り約 " + Math.max(1, limit - el) + " 秒";
+        mc.className = "msg checked";
+      };
+      show();
+      const tick = setInterval(show, 1000);
+      $("b-check").disabled = true;
+      const a = await tplTest(html, inp, (p) => { lastP = { step: String(p.step || ""), n: +p.n || 0, total: +p.total || 0 }; show(); });
+      clearInterval(tick); $("b-check").disabled = false;
+      if (run !== checkRun || a.stopped) return;
+      const R = a.R || {}, chk = (R.checks && typeof R.checks === "object") ? R.checks : {};
+      const stopped = R.stopped ? String(R.stopped) : a.timeout ? "時間切れ" : "";
+      const strs = (v) => (Array.isArray(v) ? v.map(String) : []);
+      for (const c of g.checks) {
+        const r = Object.prototype.hasOwnProperty.call(chk, c.id) && chk[c.id] ? chk[c.id] : {};
+        const why = strs(r.why), notes = strs(r.notes), it = list[tplIdx[c.id]];
+        if (why.length) { it.why = why; it.note = notes.join("／"); }
+        else if (stopped && !r.touched) { it.why = null; it.note = stopped; }
+        else { it.why = []; it.note = notes.join("／"); }
+      }
+      const ew = stops.concat(strs(a.errs).map((e) => "動かしたときのエラー：" + e));
+      if (R.internal) ew.push("自動テストが途中で止まりました：" + R.internal);
+      if (a.timeout) ew.push("自動テストが " + limit + " 秒で終わりませんでした（処理が重すぎるか、画面が止まっています）");
+      list[iErr].why = ew;
+      if (!ew.length) list[iErr].note = stopped ? "途中まで操作して、エラーなし（" + stopped + "）" : g.test ? "自動テストで操作して、エラーなし（" + (a.sec != null ? a.sec : "?") + " 秒）" : "開いて、エラーなし";
+    }
+  }
   checkCount++;
-  renderChecks(res, new Date().toLocaleTimeString("ja-JP"), { 11: ar.note });
-  const gameFails = GAME_CHECKS.map((i) => [i, res[i]]).filter(([, w]) => w && w.length);
-  const allPass = res.every((w) => w && !w.length);
-  state.lastHtml = html; state.lastFailed = gameFails.length > 0;
+  const time = new Date().toLocaleTimeString("ja-JP");
+  renderChecks(list, time);
+  // 書き直しを頼む項目：ゲームの HTML の項目で落ちたもの。型の自動テストで試せなかった項目も入れる
+  const fails = list.map((c, i) => ({ c: c, i: i })).filter(({ c }) => !c.app && (c.why === null ? c.tpl : c.why.length));
+  const allPass = list.every((c) => c.why && !c.why.length);
+  if (!cutOff) { state.lastHtml = html; state.lastFailed = fails.length > 0; }
   $("o-rewrites").textContent = String(state.rewrites);
 
   $("box-rewrite").hidden = true; $("box-human").hidden = true;
-  if (gameFails.length) {
+  if (fails.length) {
     if (state.rewrites >= MAX_REWRITES) $("box-human").hidden = false;
-    {
-      const reasons = gameFails.map(([i, w]) => (i + 1) + ". " + CHECK_NAMES[i] + "\n" + w.map((x) => "  - " + x).join("\n")).join("\n");
-      $("o-rewrite").value = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": reasons }).replace("部品（mg-start、mg-result、mg-share、OGPタグ）", "部品（mg-start、mg-result、mg-share、" + (state.ext || []).map((p) => p.id + "、").join("") + "OGPタグ）");
-      $("m-copy-rewrite").textContent = "";
-      $("box-rewrite").hidden = false;
+    const reasons = fails.map(({ c, i }) => (i + 1) + ". " + c.name + "\n" + (c.why && c.why.length ? c.why.map((x) => "  - " + x).join("\n") : "  - " + (c.note || "試せませんでした"))).join("\n");
+    const names = g ? gameNameList(inp) : [];
+    let txt;
+    if (cutOff) txt = CONTINUE_TEMPLATE;
+    else if (free) txt = fill(FREE_REWRITE_TEMPLATE, { "落ちた項目と理由": reasons }) + (names.length ? "\n自動チェックで使う名前（" + names.join("、") + " など）は変えないでください。" : "");
+    else {
+      txt = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": reasons }).replace("部品（mg-start、mg-result、mg-share、OGPタグ）", "部品（mg-start、mg-result、mg-share、" + (state.ext || []).map((p) => p.id + "、").join("") + "OGPタグ）");
+      if (names.length) txt += "\n自動チェックで使う名前（" + names.join("、") + " など）も変えないでください。";
     }
+    $("o-rewrite").value = txt;
+    $("m-copy-rewrite").textContent = "";
+    $("box-rewrite").hidden = false;
   }
-  current = { html: html, og: og, readme: readme, allPass: allPass, res: res, time: new Date().toLocaleTimeString("ja-JP") };
+  const gameFails = fails;
+  current = { html: html, og: og, readme: readme, allPass: allPass, list: list, ogIdx: iOg, time: time };
   if (!gameFails.length) {
     $("o-play").srcdoc = html;
     $("sec-play").hidden = false; $("sec-zip").hidden = false;
@@ -1381,16 +1879,18 @@ $("b-check").addEventListener("click", async () => {
 });
 
 // res の要素：[] は合格、理由の配列は不合格、null は未実施。notes は一覧に出す補足
-function renderChecks(res, time, notes) {
+function renderChecks(items, time) {
   const list = $("o-checks"); list.innerHTML = "";
-  res.forEach((why, i) => {
+  items.forEach((c, i) => {
+    const why = c.why;
     const li = document.createElement("li"); li.className = why === null ? "skip" : why.length ? "fail" : "pass";
     const mark = document.createElement("span"); mark.className = "mark"; mark.textContent = why === null ? "–" : why.length ? "✗" : "✓";
-    li.append(mark, (i + 1) + ". " + CHECK_NAMES[i]);
+    li.append(mark, (i + 1) + ". " + c.name);
     if (why && why.length) { const w = document.createElement("span"); w.className = "why"; w.textContent = why.join("\n"); li.append(w); }
-    if (notes && notes[i]) { const n = document.createElement("span"); n.className = "note2"; n.textContent = notes[i]; li.append(n); }
+    if (c.note) { const n = document.createElement("span"); n.className = "note2"; n.textContent = c.note; li.append(n); }
     list.append(li);
   });
+  const res = items.map((c) => c.why);
   const passN = res.filter((w) => w && !w.length).length;
   const failN = res.filter((w) => w && w.length).length;
   const skipN = res.length - passN - failN;
@@ -1407,7 +1907,7 @@ function showOg(og) {
 function fillOgFields(inp) {
   const t = ogText(inp);
   $("f-og-title").value = t.title; $("f-og-desc").value = t.desc; $("f-og-foot").value = t.foot;
-  ogMsg(current.og, current.res ? current.res[6] : []);
+  ogMsg(current.og, current.list ? current.list[current.ogIdx].why : []);
 }
 function ogMsg(og, why) {
   const m = $("m-og");
@@ -1422,9 +1922,9 @@ async function redrawOg() {
   const og = await makeOg(inp);
   const why = await check7(inp, og);
   if (seq !== ogSeq) return; // もっと新しい入力がある
-  current.og = og; current.res[6] = why;
-  current.allPass = current.res.every((w) => !w.length);
-  renderChecks(current.res, current.time);
+  current.og = og; current.list[current.ogIdx].why = why;
+  current.allPass = current.list.every((c) => c.why && !c.why.length);
+  renderChecks(current.list, current.time);
   showOg(og); ogMsg(og, why); updateZip();
 }
 for (const id of ["f-og-title", "f-og-desc", "f-og-foot"]) {
@@ -1507,7 +2007,7 @@ $("b-ext-clear").addEventListener("click", () => {
 $("b-reload").addEventListener("click", () => { if (current.html) $("o-play").srcdoc = current.html + "\n<!-- " + Date.now() + " -->"; });
 function updateZip() {
   $("b-zip").disabled = !(current.allPass && $("f-played").checked);
-  $("m-zip").textContent = !current.allPass ? "チェック7・8が通っていません" : $("f-played").checked ? "" : "動作テストで遊んで「遊んで確認しました」に印を付けるとダウンロードできます";
+  $("m-zip").textContent = !current.allPass ? "チェック" + ((current.ogIdx || 6) + 1) + "・" + ((current.ogIdx || 6) + 2) + "が通っていません" : $("f-played").checked ? "" : "動作テストで遊んで「遊んで確認しました」に印を付けるとダウンロードできます";
   if (current.allPass && $("f-played").checked) setStep(5);
 }
 $("f-played").addEventListener("change", updateZip);
