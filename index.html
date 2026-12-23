@@ -120,6 +120,9 @@ button.mini { padding: 3px 12px; font-size: 13px; border-width: 1.5px; }
 .preview img { width: 100%; border: 1px solid #E8D9BF; border-radius: 8px; display: block; }
 .preview pre { margin: 0; white-space: pre-wrap; font-size: 13px; background: #FFFDF8; border: 1px solid #E8D9BF; border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; }
 footer { font-size: 13px; color: #7A6450; text-align: center; }
+footer .copy { display: inline-block; margin-top: 6px; font-size: 12px; }
+footer .copy a { color: inherit; }
+footer .copy span { display: inline-block; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -260,7 +263,7 @@ footer { font-size: 13px; color: #7A6450; text-align: center; }
     <div class="btns"><button type="button" id="b-zip" disabled>zipをダウンロード</button><span class="msg" id="m-zip"></span></div>
   </section>
 
-  <footer>入力した内容はこのブラウザ（localStorage）にだけ保存されます。</footer>
+  <footer>入力した内容はこのブラウザ（localStorage）にだけ保存されます。<br><small class="copy"><span>© 2026 たもんIT研究所</span>　<span><a href="https://github.com/TAMON-tm2/minigame-maker/blob/main/LICENSE" target="_blank" rel="noopener">ライセンス</a>（作ったゲームは自由に公開できます）</span></small></footer>
 </main>
 
 <script>
